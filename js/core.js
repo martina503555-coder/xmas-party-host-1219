@@ -50,6 +50,7 @@
       part: { rpsOut: [], giftOut: [], photoHost: [] },
       sounds: { tier: {}, award: {} },
       bgm: { volume: 0.7, groups: {} },
+      introAutoBgm: true,
       marbleTable: [[0, 5, 1], [6, 8, 2], [9, 11, 3], [12, 14, 4], [15, 17, 5], [18, 20, 6], [21, 23, 7], [24, 26, 8], [27, 28, 9]],
       marbleCap: 28,
     };
@@ -120,6 +121,13 @@
     Object.values(out).forEach(o => { o.total = o.rps + o.photo + o.rating; o.marbles = marblesFor(o.total, st); o.start = o.awards.length ? 'silver' : 'white'; });
     return out;
   }
+  const PRIZE_COLORS = [
+    { key: 'white', name: '白' }, { key: 'silver', name: '銀' }, { key: 'gold', name: '金' },
+    { key: 'epic', name: '史詩' }, { key: 'rainbow', name: '虹彩' }, { key: 'hidden', name: '隱藏' },
+  ];
+  function prizeOf(s, id) { const pr = (s.game.lineup && s.game.lineup.prizes) || {}; const r = pr[id] || {}; const o = {}; PRIZE_COLORS.forEach(c => { o[c.key] = r[c.key] || 0; }); return o; }
+  function prizeTotal(s, id) { const o = prizeOf(s, id); return PRIZE_COLORS.reduce((n, c) => n + o[c.key], 0); }
+  function prizeSummary(s) { const o = {}; PRIZE_COLORS.forEach(c => { o[c.key] = 0; }); s.game.roster.forEach(id => { const r = prizeOf(s, id); PRIZE_COLORS.forEach(c => { o[c.key] += r[c.key]; }); }); return o; }
   function lineup(s) {
     const sc = computeScores(s);
     const arr = Object.values(sc);
@@ -138,6 +146,7 @@
     const n = present.length;
     if (n < 3) w.push({ level: 'error', text: `出席人數只有 ${n} 位，照片故事至少需要 3 位。` });
     const pn = segRoster(s, 'photo').length, ph = segRoster(s, 'demo');
+    ph.forEach(h => { const p = playerOf(s, h); const c = p ? (p.photos || []).filter(Boolean).length : 0; if (c < 3) w.push({ level: 'warn', text: `照片故事主持人 ${nameOf(s, h)} 只有 ${c} 張照片：示範輪需要主持人自己的 3 張照片，請補齊。` }); });
     if (ph.length && pn < 3) w.push({ level: 'error', text: `照片故事扣掉主持人示範後只剩 ${pn} 位參加者，至少需要 3 位。` });
     const rn = segRoster(s, 'rps').length, gn = segRoster(s, 'gift').length;
     if (rn < n || gn < n) { if (rn < 2) w.push({ level: 'warn', text: `消牌戰只剩 ${rn} 位參加，無法對戰。` }); if (gn < 2) w.push({ level: 'warn', text: `交換禮物只剩 ${gn} 位參加，無法交換。` }); }
@@ -220,15 +229,10 @@
     const hosts = segRoster(s, 'demo'); const drows = {};
     hosts.forEach(hid => {
       const row = demoRow(s, hid); drows[hid] = row;
-      const f = (row.own != null ? 1 : 0) + row.decoys.filter(Boolean).length;
-      if (f > 0 && f < 3 && s.settings.photoMode === 'manual') issues.push({ level: 'info', teller: hid, text: `主持人示範（${nameOf(s, hid)}）還沒填完，可用「其餘自動補齊」` });
       if (row.own != null) addUse(pk(hid, row.own), { teller: hid, where: 'own' });
-      row.decoys.forEach((d, i) => {
-        if (!d) return;
-        if (!roster.includes(d.owner)) issues.push({ level: 'error', teller: hid, text: `主持人示範（${nameOf(s, hid)}）的陪襯 ${i + 1} 必須是參加照片故事的玩家` });
-        // 示範陪襯不計入重複
-      });
-      if (row.decoys[0] && row.decoys[1] && row.decoys[0].owner === row.decoys[1].owner) issues.push({ level: 'error', teller: hid, text: `主持人示範（${nameOf(s, hid)}）的兩張陪襯必須來自兩位不同的玩家` });
+      // 示範輪只用主持人自己的三張照片
+      const hp = playerOf(s, hid); const hn = hp ? (hp.photos || []).filter(Boolean).length : 0;
+      if (hn < 3) issues.push({ level: 'warn', teller: hid, text: `主持人 ${nameOf(s, hid)} 只有 ${hn} 張照片，示範輪需要主持人自己的 3 張照片，請到「角色名單與素材」補齊。` });
     });
     // 重新計算重複（示範輪只用主持人自己的照片計入重複；示範陪襯允許與正式輪重複）
     for (let i = issues.length - 1; i >= 0; i--) if (issues[i].key) issues.splice(i, 1);
@@ -238,7 +242,7 @@
       issues.push({ level: 'error', teller: recs[1].teller, key, text: `${nameOf(s, owner)} 的第 ${slot + 1} 張照片用了 ${recs.length} 次：` + recs.map(r => `${nameOf(s, r.teller)}（${r.where === 'own' ? '本人' : '陪襯'}）`).join('、') });
     });
     const errors = issues.filter(i => i.level === 'error');
-    const demoComplete = hosts.every(h => { const r = drows[h]; return r.own != null && r.decoys[0] && r.decoys[1] && r.decoys[0].owner !== r.decoys[1].owner; });
+    const demoComplete = true; // 示範輪固定使用主持人自己的三張照片，不需要另外安排
     const complete = demoComplete && roster.length >= 3 && !errors.length && roster.every(tid => {
       const r = rows[tid];
       return r.own != null && r.decoys[0] && r.decoys[1] && r.decoys[0].owner !== r.decoys[1].owner && r.decoys[0].owner !== tid && r.decoys[1].owner !== tid;
@@ -323,15 +327,7 @@
       }
     }
 
-    hosts.forEach(h => { // 示範輪陪襯：兩位不同的參加者，各取一張（允許與正式輪重複）
-      const r = demo[h];
-      r.decoys.forEach((d, i) => {
-        if (d) return;
-        const other = r.decoys[1 - i];
-        const cands = shuffle(roster.filter(o => !other || o !== other.owner));
-        if (cands.length) r.decoys[i] = { owner: cands[0], slot: pick([0, 1, 2]) };
-      });
-    });
+    hosts.forEach(h => { demo[h].decoys = [null, null]; }); // 示範輪只用主持人自己的三張照片
     let order = (s.settings.photoOrder || []).filter(id => roster.includes(id));
     order = order.concat(roster.filter(id => !order.includes(id)));
     const next = Object.assign(clone(s), { settings: Object.assign({}, s.settings, { photoAssign: assign, demoAssign: demo, photoOrder: s.settings.photoOrderMode === 'manual' ? order : (s.settings.photoOrder || []) }) });
@@ -405,16 +401,10 @@
       hosts.forEach(h => {
         let cards = null;
         const dr = demoRow({ settings: { demoAssign } }, h);
-        if (st.photoMode === 'manual' && dr.own != null && dr.decoys[0] && dr.decoys[1]) {
-          cards = shuffle([{ owner: h, slot: dr.own, real: true }, { owner: dr.decoys[0].owner, slot: dr.decoys[0].slot, real: false }, { owner: dr.decoys[1].owner, slot: dr.decoys[1].slot, real: false }]);
-        } else {
-          const ownSlots = shuffle([0, 1, 2].filter(k => !used.has(pk(h, k))));
-          // 正式輪已用完所有參加者的照片，示範輪的陪襯從參加者中另選（可與正式輪重複），兩張來自不同玩家
-          const owners = shuffle(roster);
-          if (ownSlots.length && owners.length >= 2) {
-            const d = owners.slice(0, 2).map(o => ({ owner: o, slot: pick([0, 1, 2]), real: false }));
-            cards = shuffle([{ owner: h, slot: ownSlots[0], real: true }, ...d]);
-          }
+        const hp = playerOf(s, h); const hcount = hp ? (hp.photos || []).filter(Boolean).length : 0;
+        if (hcount >= 3) {
+          const story = dr.own != null ? dr.own : pick([0, 1, 2]); // 主持人要講的那一張
+          cards = shuffle([0, 1, 2].map(k => ({ owner: h, slot: k, real: k === story })));
         }
         if (cards) { cards.forEach(c => used.add(pk(c.owner, c.slot))); res.plan[h] = { cards, answer: cards.findIndex(c => c.real), demo: true }; demos.push(h); }
       });
@@ -447,12 +437,18 @@
 
   /* ---------- 動作 ---------- */
   const LABELS = {
-    START_EVENT: '開始活動', GOTO: '切換階段', INTRO_GO: '切換登場角色', RPS_MATCH: '抽出對戰', RPS_PICK: '登記出牌', RPS_REVEAL: '公布對戰結果', RPS_CANCEL: '取消這場對戰', RPS_FORCE_END: '直接結算消牌戰',
+    PRIZE_ADD: '記錄獎品彈珠', PRIZE_SUB: '減少獎品彈珠', START_EVENT: '開始活動', GOTO: '切換階段', INTRO_GO: '切換登場角色', RPS_MATCH: '抽出對戰', RPS_PICK: '登記出牌', RPS_REVEAL: '公布對戰結果', RPS_CANCEL: '取消這場對戰', RPS_FORCE_END: '直接結算消牌戰',
     PHOTO_NEXT: '抽出說故事的人', PHOTO_FLIP: '翻開照片', PHOTO_GUESS: '勾選猜對', PHOTO_SETTLE: '揭曉並結算照片', PHOTO_REPLAN: '重新套用照片安排', GACHA_SPIN: '轉動扭蛋', GACHA_MEME: '揭曉迷因', GACHA_CONFIRM: '確認交接',
     JUDGE_CONFIRM: '確認評級', JUDGE_SPOT: '大螢幕顯示評級', AWARD_SET: '選擇特別獎得主', AWARD_REVEAL: '揭曉特別獎', AWARD_MUSIC: '播放特別獎音樂', AWARD_STOP: '停止特別獎音樂', LINEUP_GO: '上場名單切換',
   };
   const NOT_UNDOABLE = new Set(['BGM_TOGGLE', 'BGM_NEXT', 'BGM_VOL', 'VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
 
+  function autoIntroBgm(s) { // 角色登場：自動播放目前角色的出場音樂（沒有音樂就停止）
+    const g = s.game; if (!g.intro || g.phase !== 'intro') return;
+    const id = g.roster[g.intro.idx]; const p = playerOf(s, id);
+    const seq = ((g.bgm && g.bgm.seq) || 0) + 1;
+    g.bgm = (s.settings.introAutoBgm !== false && p && p.bgm) ? { id, playing: true, seq } : null;
+  }
   function initPhase(s, phase) {
     const g = s.game, roster = g.roster;
     if (phase === 'intro' && !g.intro) g.intro = { idx: 0 };
@@ -474,7 +470,7 @@
     if ((phase === 'judge' || phase === 'awards' || phase === 'lineup') && !g.judge) {
       g.judge = { ratings: {}, seq: 0, spot: null, suspense: -1, music: null, musicSeq: 0, awards: s.settings.awardNames.map(() => ({ winner: null, revealed: false })), focus: -1 };
     }
-    if (phase === 'lineup' && !g.lineup) g.lineup = { idx: -1 };
+    if (phase === 'lineup' && !g.lineup) g.lineup = { idx: -1, prizes: {} };
     if (phase === 'video' && !g.video) g.video = { status: 'idle', seq: 0 };
   }
 
@@ -491,6 +487,7 @@
       case 'GOTO': {
         if (!g.started || !PHASE_NAME[a.phase] || g.phase === a.phase) return null;
         initPhase(s, a.phase); g.phase = a.phase; g.bgm = null; s.ui.zoom = null;
+        if (a.phase === 'intro') autoIntroBgm(s);
         if (g.judge && g.phase !== 'awards') { g.judge.suspense = -1; if (g.judge.music && g.judge.music.on) { g.judge.musicSeq = (g.judge.musicSeq || 0) + 1; g.judge.music = Object.assign({}, g.judge.music, { on: false, fade: true, seq: g.judge.musicSeq }); } }
         if (a.phase === 'video') { g.video.status = a.autoplay ? 'playing' : g.video.status; if (a.autoplay) g.video.seq++; }
         return s;
@@ -507,7 +504,7 @@
       case 'INTRO_GO': {
         if (g.phase !== 'intro') return null; const i = a.idx;
         if (i < 0 || i >= g.roster.length || i === g.intro.idx) return null;
-        g.intro.idx = i; g.bgm = null; return s;
+        g.intro.idx = i; g.bgm = null; autoIntroBgm(s); return s;
       }
       case 'BGM': { // 切換專屬 BGM（同時間只會有一首）
         if (g.phase !== 'intro') return null;
@@ -667,6 +664,15 @@
         if (!keep) { j.musicSeq = (j.musicSeq || 0) + 1; j.music = { i: a.i, seq: j.musicSeq, on: true, fade: false }; }
         return s;
       }
+      case 'PRIZE_ADD': case 'PRIZE_SUB': {
+        if (g.phase !== 'lineup' || !g.lineup) return null;
+        if (!PRIZE_COLORS.some(c => c.key === a.color) || !g.roster.includes(a.id)) return null;
+        const pr = g.lineup.prizes = g.lineup.prizes || {}; const row = pr[a.id] = pr[a.id] || {};
+        const cur = row[a.color] || 0;
+        if (a.type === 'PRIZE_SUB') { if (cur <= 0) return null; row[a.color] = cur - 1; }
+        else row[a.color] = cur + 1;
+        return s;
+      }
       case 'LINEUP_GO': {
         if (g.phase !== 'lineup') return null; const n = g.roster.length;
         const i = Math.max(-1, Math.min(n - 1, a.idx)); if (i === g.lineup.idx) return null; g.lineup.idx = i; return s;
@@ -725,6 +731,6 @@
   }
 
   const api = { TIERS, TIER_INDEX, DEFAULT_AWARDS, CARDS, PHASES, PHASE_NAME, START_COLORS, setRandom, setNow, mulberry32, shuffle, clone, defaultSettings, demoPlayers, demoState, emptyGame,
-    nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, partOf, baseRoster, segRoster, inGift, rpsRoster, rpsStandings, demoRow, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
+    PRIZE_COLORS, prizeOf, prizeTotal, prizeSummary, nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, partOf, baseRoster, segRoster, inGift, rpsRoster, rpsStandings, demoRow, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

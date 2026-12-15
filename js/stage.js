@@ -147,19 +147,32 @@
     const p = Core.playerOf(s, a.winner) || {};
     return { key: `award-${j.focus}-${a.winner}`, html: `${stars()}<div class="award-burst">${Array.from({length:28},(_,i)=>`<i style="--a:${i*12.86}deg;--c:${['#ffd166','#ff4d6d','#5ef38c','#6fc3ff','#fff'][i%5]}"></i>`).join('')}</div><div class="hdr">特別獎</div><div class="award-name gold">🏆 ${esc(names[j.focus])}</div><div class="award-row">${avBox(s, a.winner)}<div class="meme-box av-box">${imgTag(p.meme, '（未匯入迷因圖）')}</div></div><div class="role-name" style="font-size:calc(var(--u)*4);margin-top:calc(var(--u)*1)">${nm(s, a.winner)}</div>${list}` };
   }
+  function prizeHtml(s, id) {
+    const o = Core.prizeOf(s, id);
+    return `<span class="pz-list">${Core.PRIZE_COLORS.map(c => `<span class="pz-item ${o[c.key] ? '' : 'zero'}" title="${c.name}"><i class="pz pz-${c.key}"></i>${c.name}×${o[c.key]}</span>`).join('')}<span class="pz-item">共${Core.prizeTotal(s, id)}</span></span>`;
+  }
+  function prizeCompact(s, id) { // 名單總表用：只顯示有拿到的顏色（色點×數量），避免欄位太窄換行
+    const o = Core.prizeOf(s, id); const got = Core.PRIZE_COLORS.filter(c => o[c.key]);
+    if (!got.length) return `<span class="pz-list" style="opacity:.35">—</span>`;
+    return `<span class="pz-list">${got.map(c => `<span class="pz-item" title="${c.name}"><i class="pz pz-${c.key}"></i>×${o[c.key]}</span>`).join('')}</span>`;
+  }
+  function prizeSummaryHtml(s) {
+    const o = Core.prizeSummary(s); const t = Core.PRIZE_COLORS.reduce((n, c) => n + o[c.key], 0);
+    return `<div class="prize-sum pz-list">🎁 全部獎品彈珠：${Core.PRIZE_COLORS.map(c => `<span class="pz-item"><i class="pz pz-${c.key}"></i>${c.name}×${o[c.key]}</span>`).join('')}<span class="pz-item">共${t}</span></div>`;
+  }
   function lineupScene(s) {
     const g = s.game, L = Core.lineup(s), idx = g.lineup.idx, cap = s.settings.marbleCap;
     const totTxt = o => o.total > cap ? `${o.total}<span class="small" style="color:var(--muted)">（以${cap}換算）</span>` : `${o.total}`;
     if (idx < 0) {
-      const head = `<div class="lrow head"><span>順序</span><span>角色</span><span></span><span>禮物評級</span><span style="text-align:center">總分</span><span style="text-align:center">彈珠</span><span>起始</span></div>`;
-      const rows = L.map((o, i) => `<div class="lrow" style="animation-delay:${i * .05}s"><span class="no">${o.order}</span>${avBox(s, o.id)}<span class="nm">${esc(o.name)}</span><span>${o.tier ? stamp(o.tier, 'sm') : '—'}</span><span class="tot">${totTxt(o)}</span><span class="mb">${o.marbles}顆</span>${colorChip(o.start)}</div>`);
+      const head = `<div class="lrow head"><span>順序</span><span>角色</span><span></span><span>禮物評級</span><span style="text-align:center">總分</span><span style="text-align:center">彈珠</span><span>起始</span><span>🎁 獎品彈珠</span></div>`;
+      const rows = L.map((o, i) => `<div class="lrow" style="animation-delay:${i * .05}s"><span class="no">${o.order}</span>${avBox(s, o.id)}<span class="nm">${esc(o.name)}</span><span>${o.tier ? stamp(o.tier, 'sm') : '—'}</span><span class="tot">${totTxt(o)}</span><span class="mb">${o.marbles}顆</span>${colorChip(o.start)}<span>${prizeCompact(s, o.id)}</span></div>`);
       const half = Math.ceil(rows.length / 2);
-      return { key: 'lineup-all', html: `<div class="hdr">獎品彈珠檯</div><h1 class="big gold">上場名單</h1><div class="lineup"><div>${head}${rows.slice(0, half).join('<div style="height:calc(var(--u)*.6)"></div>')}</div><div>${head}${rows.slice(half).join('<div style="height:calc(var(--u)*.6)"></div>')}</div></div>` };
+      return { key: 'lineup-all', html: `<div class="hdr">獎品彈珠檯</div><h1 class="big gold">上場名單</h1><div class="lineup prize"><div>${head}${rows.slice(0, half).join('<div style="height:calc(var(--u)*.6)"></div>')}</div><div>${head}${rows.slice(half).join('<div style="height:calc(var(--u)*.6)"></div>')}</div></div>${prizeSummaryHtml(s)}` };
     }
     const o = L[idx];
     const side = `<div class="side-list">${L.map((x, i) => `<div class="${i === idx ? 'cur' : i < idx ? 'done' : ''}">${x.order}. ${esc(x.name)}　${x.marbles}顆</div>`).join('')}</div>`;
     return { key: 'lineup-' + idx, html: `<div class="hdr">獎品彈珠檯・輪流上場</div><div class="now-wrap"><div class="now-card"><div class="order">第 ${o.order} 位上場</div>${avBox(s, o.id)}<div class="nm gold">${esc(o.name)}</div></div>
-      <div class="now-info"><span class="k">禮物評級</span><span class="v">${o.tier ? stamp(o.tier, 'sm') : '—'}</span><span class="k">總分</span><span class="v">${totTxt(o)}</span><span class="k">彈珠數</span><span class="v"><span style="color:#9ff0c0">${o.marbles} 顆</span><div class="marbles ${o.start}">${'<i></i>'.repeat(o.marbles)}</div></span><span class="k">起始顏色</span><span class="v">${colorChip(o.start)}</span></div>${side}</div>` };
+      <div class="now-info"><span class="k">禮物評級</span><span class="v">${o.tier ? stamp(o.tier, 'sm') : '—'}</span><span class="k">總分</span><span class="v">${totTxt(o)}</span><span class="k">彈珠數</span><span class="v"><span style="color:#9ff0c0">${o.marbles} 顆</span><div class="marbles ${o.start}">${'<i></i>'.repeat(o.marbles)}</div></span><span class="k">起始顏色</span><span class="v">${colorChip(o.start)}</span><span class="k">🎁 已獲得獎品彈珠</span><span class="v">${prizeHtml(s, o.id)}</span></div>${side}</div>${prizeSummaryHtml(s)}` };
   }
   function scoreboard(s) {
     if (!s.game.started) return '';
@@ -234,7 +247,7 @@
     snow(root.querySelector('.snow'));
     const sceneEl = root.querySelector('.scene'), video = root.querySelector('video'), overlay = root.querySelector('.overlay'), bgm = root.querySelector('audio'), zoomEl = root.querySelector('.zoom-ov');
     let lastKey = null, lastHtml = null, timer = null, state = null, lastSfx = null, firstRender = true;
-    let vidSeq = null, vidSrcRef = null, bgmId = null;
+    let vidSeq = null, vidSrcRef = null, bgmId = null, introOld = null, introTok = 0;
     const st = {
       isPlayer: opts.isPlayer || (() => true),
       onVideoEnded: opts.onVideoEnded || (() => { }),
@@ -311,12 +324,29 @@
           else if (v.status === 'paused') video.pause();
           else if (v.status === 'ended') { video.pause(); if (video.duration && video.currentTime < video.duration - .2) try { video.currentTime = Math.max(0, video.duration - .05); } catch (e) { } }
         } else if (!video.paused) video.pause();
-        // BGM
+        // 角色專屬出場音樂（只在出聲的視窗播放）；換人或停止時前一首快速淡出
         const want = player && g.started && g.phase === 'intro' && g.bgm && g.bgm.playing ? g.bgm.id : null;
-        if (!want) { if (!bgm.paused) bgm.pause(); if (g.phase !== 'intro' || !g.bgm || g.bgm.id !== bgmId) bgmId = g.bgm ? bgmId : null; }
+        const fadeTo = (el, target, ms, after) => { clearInterval(el._fd); const from = el.volume, t0 = performance.now(); el._fd = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / ms); el.volume = Math.max(0, Math.min(1, from + (target - from) * k)); if (k >= 1) { clearInterval(el._fd); el._fd = null; if (after) after(); } }, 30); };
+        const fadeOutStop = el => { if (el.paused) return; fadeTo(el, 0, 400, () => { el.pause(); }); };
+        if (!want) { fadeOutStop(bgm); if (introOld && !introOld.paused) fadeOutStop(introOld); }
         else {
-          if (want !== bgmId) { bgmId = want; const p = Core.playerOf(s, want); const u = p && await Store.url(p.bgm); if (u) { bgm.src = u; bgm.currentTime = 0; } else bgm.removeAttribute('src'); }
-          if (bgm.paused && bgm.getAttribute('src')) bgm.play().catch(() => { });
+          if (want !== bgmId) {
+            bgmId = want; const tok = ++introTok;
+            // 舊的那首移到另一個 audio 淡出，新的立刻開始
+            if (!bgm.paused && bgm.getAttribute('src')) {
+              if (!introOld) { introOld = new Audio(); }
+              clearInterval(introOld._fd); introOld.pause();
+              try { introOld.src = bgm.src; introOld.currentTime = bgm.currentTime; introOld.volume = bgm.volume; } catch (e) { }
+              bgm.pause();
+              introOld.play().catch(() => { }); fadeTo(introOld, 0, 400, () => introOld.pause());
+            }
+            const p = Core.playerOf(s, want); const u = p && await Store.url(p.bgm);
+            if (tok !== introTok) return;
+            if (u) { bgm.src = u; bgm.currentTime = 0; } else bgm.removeAttribute('src');
+            bgm.volume = 0;
+          }
+          if (bgm.paused && bgm.getAttribute('src')) { bgm.play().then(() => fadeTo(bgm, 1, 250)).catch(() => { }); }
+          else if (!bgm._fd && bgm.volume < 1) fadeTo(bgm, 1, 250);
         }
         if (g.phase !== 'intro' || !g.bgm) { bgmId = null; }
       },

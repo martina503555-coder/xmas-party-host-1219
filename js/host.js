@@ -12,7 +12,7 @@
   const screenAlive = () => !SINGLE && Store.screenAlive();
 
   /* ---------- 動作 ---------- */
-  const FREE = new Set(['RPS_PICK', 'PHOTO_GUESS', 'BGM', 'UI_SCOREBOARD', 'UI_ZOOM', 'JUDGE_SPOT', 'AWARD_SET', 'VIDEO']);
+  const FREE = new Set(['PRIZE_ADD', 'PRIZE_SUB', 'RPS_PICK', 'PHOTO_GUESS', 'BGM', 'UI_SCOREBOARD', 'UI_ZOOM', 'JUDGE_SPOT', 'AWARD_SET', 'VIDEO']);
   function preparePhotoPlan() {
     const s = S(), st = s.settings;
     if (st.photoMode !== 'manual') return true;
@@ -128,6 +128,7 @@
         return `<h2>角色登場　${i + 1} / ${g.roster.length}</h2>
           <div class="panel" style="display:flex;gap:14px;align-items:center"><div style="width:120px;height:120px;cursor:pointer" data-a="BGM" data-p='{"type":"BGM"}' title="點一下播放/暫停 BGM">${avBox(s, id)}</div>
           <div><div style="font-size:26px;font-weight:900;color:var(--gold)">${esc(p.name)}</div><div class="row">${p.bgm ? B(playing ? '⏸ 暫停專屬 BGM' : '♪ 播放專屬 BGM', { type: 'BGM' }, playing ? 'green big' : 'big') : '<span class="miss">還沒匯入 BGM</span>'}</div><div class="hint">點大頭照（這裡或大螢幕上）也能播放／暫停。換人或離開這個階段會自動停止。</div></div></div>
+          <div class="row"><label><input type="checkbox" data-scmd="introAuto" ${s.settings.introAutoBgm !== false ? 'checked' : ''}> 按下一位自動播放出場音樂</label><span class="hint">（開啟時，角色出現的同時自動播放他的出場音樂；點大頭照仍可重播或暫停）</span></div>
           <div class="row">${B('◀ 上一位', { type: 'INTRO_GO', idx: i - 1 }, 'big', i === 0 ? 'disabled' : '')}${i < g.roster.length - 1 ? B('下一位 ▶', { type: 'INTRO_GO', idx: i + 1 }, 'primary big') : go('wall', '👥 介紹完畢：全員合照牆 →')}</div>
           <h3>快速跳到</h3><div class="grid-pl">${g.roster.map((x, k) => hp(s, x, k === i ? 'sel' : '', `data-a="INTRO_GO" data-p='{"type":"INTRO_GO","idx":${k}}'`)).join('')}</div>`;
       }
@@ -254,13 +255,21 @@
     h += `<div class="row" style="margin-top:14px">${go('lineup', '🎯 總分與彈珠檯上場名單 →')}</div>`;
     return h;
   }
+  function prizeCell(s, id) {
+    const o = Core.prizeOf(s, id);
+    return `<div class="pz-cell"><div class="row" style="gap:4px;flex-wrap:wrap">${Core.PRIZE_COLORS.map(c => `<span style="display:inline-flex;align-items:center;gap:2px"><button class="btn sm pz-btn" data-a="PRIZE_ADD" data-p='${esc(JSON.stringify({ type: 'PRIZE_ADD', id, color: c.key }))}' title="${c.name} +1"><i class="pz pz-${c.key}"></i>${c.name} <b>${o[c.key]}</b></button><button class="btn sm pz-minus" data-a="PRIZE_SUB" data-p='${esc(JSON.stringify({ type: 'PRIZE_SUB', id, color: c.key }))}' title="${c.name} −1" ${o[c.key] ? '' : 'disabled'}>−</button></span>`).join('')}</div><div class="hint">共 ${Core.prizeTotal(s, id)} 顆</div></div>`;
+  }
+  function prizeSummaryHost(s) {
+    const o = Core.prizeSummary(s); const t = Core.PRIZE_COLORS.reduce((n, c) => n + o[c.key], 0);
+    return `<div class="panel pz-list">🎁 全部獎品彈珠合計：${Core.PRIZE_COLORS.map(c => `<span class="pz-item"><i class="pz pz-${c.key}"></i>${c.name} ×${o[c.key]}</span>`).join('')}<span class="pz-item">共 ${t} 顆</span></div>`;
+  }
   function lineupCtrl(s) {
     const g = s.game, L = Core.lineup(s), idx = g.lineup.idx, st = s.settings; let h = `<h2>彈珠檯上場名單</h2>`;
-    h += `<p class="hint">依禮物評級（夯→頂級→人上人→NPC→拉完了），同等級依裁判確認先後。按「下一位」大螢幕會放大顯示目前玩家。</p>`;
+    h += `<p class="hint">依禮物評級（夯→頂級→人上人→NPC→拉完了），同等級依裁判確認先後。按「下一位」大螢幕會放大顯示目前玩家。</p><p class="hint">🎁 玩家玩完彈珠檯後，在該玩家那一列點顏色按鈕記錄得到的獎品彈珠（每點一次 +1）；記錯了按該顏色旁邊的「−」。大螢幕會即時顯示每個人拿到的獎品彈珠，也可以用「↶ 撤銷」還原。</p>`;
     h += `<div class="row">${B('📋 顯示全部名單', { type: 'LINEUP_GO', idx: -1 }, idx < 0 ? 'on' : '', idx < 0 ? 'disabled' : '')}${B('◀ 上一位', { type: 'LINEUP_GO', idx: idx - 1 }, 'big', idx < 0 ? 'disabled' : '')}${idx < L.length - 1 ? B(idx < 0 ? '▶ 第一位上場' : '下一位 ▶', { type: 'LINEUP_GO', idx: idx + 1 }, 'primary big') : go('end', '🎉 全部玩完：活動結束 →')}</div>`;
     if (idx >= 0) { const o = L[idx]; h += `<div class="panel" style="font-size:18px">目前：<b style="color:var(--gold);font-size:24px">${esc(o.name)}</b>　彈珠 <b>${o.marbles}</b> 顆　起始 ${colorChip(o.start)}　總分 ${o.total}${o.total > st.marbleCap ? `（超過 ${st.marbleCap}，以 ${st.marbleCap} 換算）` : ''}<div class="hint">在彈珠檯設定：玩家名稱「${esc(o.name)}」、起始等級「${o.start === 'silver' ? '銀色' : '白色'}」、抽數 ${o.marbles}。</div></div>`; }
     h += `<div class="row">${st.pinballUrl ? `<button class="btn green big" data-cmd="pinball">🎯 開啟彈珠檯</button>` : '<span class="hint">（在設定填入彈珠檯網址就會出現「開啟彈珠檯」按鈕）</span>'}</div>`;
-    h += `<table class="t"><tr><th>順序</th><th>角色</th><th>禮物評級</th><th class="num">消牌</th><th class="num">照片</th><th class="num">評級</th><th class="num">總分</th><th class="num">彈珠</th><th>起始</th></tr>${L.map((o, i) => `<tr style="${i === idx ? 'background:rgba(255,209,102,.18)' : ''}"><td class="num">${o.order}</td><td>${esc(o.name)}</td><td>${o.tier ? stamp(o.tier, 'sm') : '未評'}</td><td class="num">${o.rps}</td><td class="num">${o.photo}</td><td class="num">${o.rating}</td><td class="num"><b>${o.total}</b></td><td class="num">${o.marbles}</td><td>${colorChip(o.start)}</td></tr>`).join('')}</table>`;
+    h += `<table class="t"><tr><th>順序</th><th>角色</th><th>禮物評級</th><th class="num">消牌</th><th class="num">照片</th><th class="num">評級</th><th class="num">總分</th><th class="num">彈珠</th><th>起始</th><th>🎁 獎品彈珠（點顏色 +1）</th></tr>${L.map((o, i) => `<tr style="${i === idx ? 'background:rgba(255,209,102,.18)' : ''}"><td class="num">${o.order}</td><td>${esc(o.name)}</td><td>${o.tier ? stamp(o.tier, 'sm') : '未評'}</td><td class="num">${o.rps}</td><td class="num">${o.photo}</td><td class="num">${o.rating}</td><td class="num"><b>${o.total}</b></td><td class="num">${o.marbles}</td><td>${colorChip(o.start)}</td><td>${prizeCell(s, o.id)}</td></tr>`).join('')}</table>` + prizeSummaryHost(s);
     return h;
   }
 
@@ -422,7 +431,7 @@
         <ul style="margin:6px 0 0 18px;line-height:1.7">
           <li><b>消牌戰「不參加」</b>：不會被抽到對戰，也不列入名次和得分（例如主持人自己不下場玩）。</li>
           <li><b>交換禮物「不參加」</b>：不會被扭蛋抽到、不用拆自己準備的禮物、不會被裁判評級，也不能拿特別獎（例如只負責評分的裁判）。最後的彈珠檯上場名單仍會列出他，只用他有參加的環節（消牌戰、照片故事）的分數換算彈珠，排在最後。</li>
-          <li><b>照片故事「主持人」</b>：主持人在最前面先做一輪<b>示範</b>（用主持人自己的照片）。示範輪不計分；主持人也不參與猜答案得分。主持人的照片不會出現在其他人的正式輪裡。隨機和手動安排都適用；手動安排時可以在「照片安排」指定示範輪的照片。</li>
+          <li><b>照片故事「主持人」</b>：主持人在最前面先做一輪<b>示範</b>（用主持人自己的照片）。示範輪不計分；主持人也不參與猜答案得分。主持人的照片不會出現在其他人的正式輪裡。隨機和手動安排都適用；示範輪的三張牌都是主持人自己的照片（不用別人的照片當陪襯）。</li>
           <li>某個環節一旦開始，該環節的參加設定就會鎖定（灰色），避免進行中改變名單。消牌戰／交換禮物在進入該環節時鎖定；照片故事在抽出第一位後鎖定。</li>
         </ul></div>`;
   }
@@ -433,6 +442,7 @@
     const st = s.settings;
     return `<div class="panel"><h3 style="margin-top:0">活動名稱</h3><input type="text" data-scmd="title" value="${esc(st.title)}" style="width:360px"></div>
       <div class="panel"><h3 style="margin-top:0">聖誕開場影片（MP4）</h3><div class="row">${st.openingVideo ? `<video data-ref="${esc(st.openingVideo)}" controls style="width:320px;border-radius:8px;background:#000"></video>` : '<span class="miss">還沒匯入</span>'}<button class="btn" data-scmd="video">${st.openingVideo ? '替換影片' : '匯入影片'}</button></div></div>
+      <div class="panel"><h3 style="margin-top:0">角色登場</h3><label><input type="checkbox" data-scmd="introAuto" ${st.introAutoBgm !== false ? 'checked' : ''}> 按下一位自動播放出場音樂</label></div>
       <div class="panel"><h3 style="margin-top:0">五個特別獎名稱</h3>${st.awardNames.map((n, i) => `<div class="row">第 ${i + 1} 獎 <input type="text" data-scmd="award" data-i="${i}" value="${esc(n)}" style="width:260px"></div>`).join('')}<button class="btn sm" data-scmd="awardReset">恢復預設（第五獎＝最佳？？獎）</button></div>
       <div class="panel"><h3 style="margin-top:0">彈珠檯網址（選填）</h3><input type="url" data-scmd="pinball" value="${esc(st.pinballUrl || '')}" style="width:460px" placeholder="https://..."><p class="hint">上場名單會出現「開啟彈珠檯」按鈕。目前的彈珠檯不接受網址參數，玩家名稱、起始等級和抽數請在彈珠檯的設定視窗輸入（上場名單會顯示要填的值）。</p></div>`;
   }
@@ -475,7 +485,7 @@
     if (st.photoMode !== 'manual') {
       h += `<p class="hint">目前是隨機分配，進入照片故事時系統會自動安排。若要自己指定，請改選「手動安排」。</p>`;
       const hostsR = Core.segRoster(s, 'demo');
-      if (hostsR.length) h += `<div class="panel">🎤 主持人示範：${hostsR.map(id => esc(Core.nameOf(s, id))).join('、')} 會在最前面先示範一輪（不計分），照片由系統自動安排。</div>`;
+      if (hostsR.length) h += `<div class="panel">🎤 主持人示範：${hostsR.map(id => esc(Core.nameOf(s, id))).join('、')} 會在最前面先示範一輪（不計分），示範輪只用主持人自己的三張照片，順序由系統隨機安排。</div>` + hostsR.map(id => { const p = Core.playerOf(s, id) || {}; const n = (p.photos || []).filter(Boolean).length; return n < 3 ? `<div class="warn">⚠️ 主持人 ${esc(Core.nameOf(s, id))} 只有 ${n} 張照片，示範輪需要主持人自己的 3 張照片，請補齊。</div>` : ''; }).join('');
       return h;
     }
     h += `<div class="row">上台順序：
@@ -517,17 +527,13 @@
   }
   function demoRowsHtml(s, roster, status, dis, thumb) {
     const hosts = status.hosts || []; if (!hosts.length) return '';
-    let h = `<h3>🎤 主持人示範輪（排在最前面，不計分）</h3><p class="hint">主持人用自己的一張照片示範。兩張陪襯從參加照片故事的玩家中選，可以和正式輪用到的照片重複（正式輪已經用完所有參加者的照片）。</p><table class="ptable pharr"><tr><th></th><th>主持人</th><th>本人照片（可留自動）</th><th>陪襯照片 1</th><th>陪襯照片 2</th></tr>`;
+    let h = `<h3>🎤 主持人示範輪（排在最前面，不計分）</h3><p class="hint">示範輪<b>只用主持人自己的三張照片</b>，不會用到其他玩家的照片。可以指定主持人要講的是哪一張（留「自動」則隨機）。</p><table class="ptable pharr"><tr><th></th><th>主持人</th><th>主持人要講的照片（可留自動）</th><th>示範輪的三張照片</th></tr>`;
     hosts.forEach(hid => {
       const r = Core.demoRow(s, hid);
       const ownBtns = `<button class="btn sm ${r.own == null ? 'on' : ''}" data-scmd="demoOwn" data-id="${hid}" data-slot="auto" ${dis}>自動</button>` + [0, 1, 2].map(slot => thumb(hid, slot, r.own === slot ? 'sel' : '', `data-scmd="demoOwn" data-id="${hid}" data-slot="${slot}" ${dis}`)).join('');
-      const decoyCell = i => {
-        const d = r.decoys[i];
-        const sel = `<select data-scmd="demoDecoyPlayer" data-id="${hid}" data-i="${i}" ${dis}><option value="">（選玩家）</option>${roster.map(id => `<option value="${id}" ${d && d.owner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select>`;
-        const thumbs = d && d.owner ? [0, 1, 2].map(slot => thumb(d.owner, slot, d.slot === slot ? 'sel' : '', `data-scmd="demoDecoySlot" data-id="${hid}" data-i="${i}" data-slot="${slot}" ${dis}`)).join('') : '<span class="hint">先選玩家</span>';
-        return `<div class="phsel">${sel}${thumbs}</div>`;
-      };
-      h += `<tr><td>示範</td><td><b>${esc(Core.nameOf(s, hid))}</b></td><td><div class="phsel">${ownBtns}</div></td><td>${decoyCell(0)}</td><td>${decoyCell(1)}</td></tr>`;
+      const hp = Core.playerOf(s, hid) || {}; const n = (hp.photos || []).filter(Boolean).length;
+      const warn = n < 3 ? `<div class="warn">⚠️ 主持人只有 ${n} 張照片，示範輪需要主持人自己的 3 張照片，請到「角色名單與素材」補齊。</div>` : '';
+      h += `<tr><td>示範</td><td><b>${esc(Core.nameOf(s, hid))}</b></td><td><div class="phsel">${ownBtns}</div></td><td>主持人自己的第 1、2、3 張照片${warn}</td></tr>`;
     });
     return h + `</table>`;
   }
@@ -620,6 +626,7 @@
   });
   document.addEventListener('change', e => {
     const el = e.target; const c = el.dataset.scmd; if (!c) return; const s = S(), st = s.settings, i = +el.dataset.i; const num = v => { const x = parseInt(v, 10); return isNaN(x) ? 0 : x; };
+    if (c === 'introAuto') { st.introAutoBgm = el.checked; save(); render(); return; }
     if (c === 'part') {
       const seg = el.dataset.seg, id = el.dataset.id;
       st.part = st.part || { rpsOut: [], giftOut: [], photoHost: [] };

@@ -389,3 +389,26 @@ a.btn{text-decoration:none;display:inline-block}
 .bgm-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:#ffe8a3}
 .bgm-vol{display:inline-flex;align-items:center;gap:4px}
 .bgm-vol input{width:90px;accent-color:#ffd166}
+/* 獎品彈珠顏色 */
+.pz{display:inline-block;width:18px;height:18px;border-radius:50%;border:2px solid rgba(0,0,0,.45);vertical-align:middle;box-shadow:0 0 4px rgba(255,255,255,.35)}
+.pz-white{background:radial-gradient(circle at 35% 30%,#fff,#d9d9d9 70%)}
+.pz-silver{background:radial-gradient(circle at 35% 30%,#f2f5f8,#9aa6b2 70%)}
+.pz-gold{background:radial-gradient(circle at 35% 30%,#fff1a8,#e0a51a 70%)}
+.pz-epic{background:radial-gradient(circle at 35% 30%,#e3b8ff,#8a2be2 70%)}
+.pz-rainbow{background:conic-gradient(#ff4d6d,#ffd166,#5ef38c,#6fc3ff,#c77dff,#ff4d6d)}
+.pz-hidden{background:radial-gradient(circle at 35% 30%,#4a3b66,#0b0712 75%);border-color:#b18cff}
+.pz-list{display:inline-flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.pz-item{display:inline-flex;align-items:center;gap:3px;font-weight:800;white-space:nowrap}
+.pz-item.zero{opacity:.28}
+.pz-btn{display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border-radius:8px;font-weight:800}
+.pz-minus{padding:3px 7px;min-width:28px}
+.pz-cell{display:flex;flex-direction:column;gap:3px;align-items:center}
+.stage .pz{width:calc(var(--u)*2.4);height:calc(var(--u)*2.4)}
+.stage .pz-list{gap:calc(var(--u)*.4) calc(var(--u)*1.1);font-size:calc(var(--u)*2.2)}
+.prize-sum{margin-top:calc(var(--u)*1.2);font-size:calc(var(--u)*2.4)}
+.stage .lineup.prize .lrow{grid-template-columns:calc(var(--u)*2.4) calc(var(--u)*4) minmax(calc(var(--u)*9),1.3fr) calc(var(--u)*5.2) calc(var(--u)*3.2) calc(var(--u)*3.4) calc(var(--u)*4.8) minmax(calc(var(--u)*9),1.2fr);gap:calc(var(--u)*.5)}
+.stage .lineup.prize .lrow .nm{white-space:nowrap;overflow:visible;text-overflow:clip;font-size:calc(var(--u)*2.1)}
+.stage .lineup.prize .lrow .pz-list{flex-wrap:nowrap;font-size:calc(var(--u)*1.9)}
+.stage .lineup.prize .lrow .pz{width:calc(var(--u)*2);height:calc(var(--u)*2)}
+.stage .lineup.prize .lrow{grid-template-columns:calc(var(--u)*2.4) calc(var(--u)*4) minmax(calc(var(--u)*9),1.3fr) calc(var(--u)*5.2) calc(var(--u)*3.2) calc(var(--u)*3.4) calc(var(--u)*5.6) minmax(calc(var(--u)*8),1.1fr)}
+.stage .lineup.prize .colorchip{white-space:nowrap}
