@@ -7,6 +7,9 @@
     if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.9; master.connect(AC.destination); } catch (e) { } }
     return AC;
   }
+  let curOut = null; const live = [];
+  const out = () => curOut || master;
+  function track(n) { live.push(n); }
   function unlock() { const a = ac(); if (a && a.state === 'suspended') a.resume().catch(() => { }); unlocked = true; }
   function ready() { const a = ac(); return !!a && a.state === 'running'; }
   ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlock, true));
@@ -19,13 +22,13 @@
     env(g, t, (o && o.attack) || 0.01, dur, peak);
     let node = x;
     if (o && o.filter) { const fl = a.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = o.filter; x.connect(fl); node = fl; }
-    node.connect(g).connect(master); x.start(t); x.stop(t + dur + 0.1);
+    node.connect(g).connect(out()); x.start(t); x.stop(t + dur + 0.1); track(x);
   }
   function noiseBuf(sec) { const a = ac(), b = a.createBuffer(1, Math.ceil(a.sampleRate * sec), a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
   function noise(t, dur, peak, type, freq, q) {
     const a = ac(), src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
     src.buffer = noiseBuf(dur + 0.05); f.type = type || 'bandpass'; f.frequency.setValueAtTime(freq || 1000, t); f.Q.value = q || 1;
-    env(g, t, 0.005, dur, peak); src.connect(f).connect(g).connect(master); src.start(t); src.stop(t + dur + 0.1);
+    env(g, t, 0.005, dur, peak); src.connect(f).connect(g).connect(out()); src.start(t); src.stop(t + dur + 0.1); track(src);
     return f;
   }
   const N = { C3: 130.81, E3: 164.81, F3: 174.61, G3: 196, A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, D6: 1174.66, E6: 1318.5, G6: 1568 };
@@ -61,10 +64,10 @@
       const o = a.createOscillator(), g = a.createGain(), fl = a.createBiquadFilter();
       o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.linearRampToValueAtTime(55, t + 0.9);
       const lfo = a.createOscillator(), lg = a.createGain(); lfo.frequency.setValueAtTime(28, t); lfo.frequency.linearRampToValueAtTime(14, t + 0.9); lg.gain.value = 35;
-      lfo.connect(lg).connect(o.frequency); lfo.start(t); lfo.stop(t + 1);
+      lfo.connect(lg).connect(o.frequency); 
       fl.type = 'lowpass'; fl.frequency.value = 700;
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.45, t + 0.05); g.gain.setValueAtTime(0.4, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
-      o.connect(fl).connect(g).connect(master); o.start(t); o.stop(t + 1);
+      o.connect(fl).connect(g).connect(out()); o.start(t); o.stop(t + 1); track(o); track(lfo);
       noise(t, 0.9, 0.18, 'lowpass', 500);
       // 噗通落水
       osc('sine', 300, t + 1.0, 0.25, 0.4, { to: 70 });
@@ -100,6 +103,46 @@
     },
   };
 
+  /* 內建頒獎音樂前面加一段約 6 秒的鋪陳（鼓聲滾奏＋上升音），讓「先播音樂、高潮再揭曉」也能用 */
+  const BUILDUP = 6.0;
+  function buildup(t) {
+    for (let k = 0; k < 44; k++) { const tt = t + k * (0.125 - k * 0.0012); noise(tt, 0.07, 0.10 + k * 0.004, 'bandpass', 180 + k * 4, 1.2); }
+    osc('sawtooth', 110, t, BUILDUP - 0.2, 0.07, { to: 440, filter: 1400, attack: 1.5 });
+    osc('sine', 55, t + BUILDUP - 0.25, 0.5, 0.5, { to: 30 });
+    noise(t + BUILDUP - 0.25, 0.6, 0.35, 'lowpass', 2500);
+  }
+  ['0', '1', '2', '3', '4'].forEach(k => { const orig = DEFAULTS['award_' + k]; DEFAULTS['award_' + k] = t => { buildup(t); orig(t + BUILDUP); }; });
+
+  /* ---- 可控制的播放（頒獎音樂）：可淡出、可查詢是否正在播 ---- */
+  let current = null; // { kind, key, gain, nodes, ended }
+  function stopCurrent(fade) {
+    const c = current; if (!c) return; current = null;
+    const a = ac(); const t = a.currentTime; const d = fade ? 0.8 : 0.03;
+    try { c.gain.gain.cancelScheduledValues(t); c.gain.gain.setValueAtTime(c.gain.gain.value, t); c.gain.gain.linearRampToValueAtTime(0.0001, t + d); } catch (e) { }
+    c.nodes.forEach(n => { try { n.stop(t + d + 0.05); } catch (e) { } });
+    setTimeout(() => { try { c.gain.disconnect(); } catch (e) { } }, (d + 0.3) * 1000);
+  }
+  async function playControlled(kind, key, settings) {
+    const a = ac(); if (!a) return false;
+    if (a.state !== 'running') { try { await a.resume(); } catch (e) { } }
+    if (a.state !== 'running') return false;
+    stopCurrent(false);
+    const gain = a.createGain(); gain.gain.value = 1; gain.connect(master);
+    const c = { kind, key: String(key), gain, nodes: [] }; current = c;
+    live.length = 0; curOut = gain;
+    let ok = false;
+    const ref = refFor(settings, kind, key);
+    if (ref) {
+      const buf = await customBuffer(ref);
+      if (current !== c) { curOut = null; return false; }
+      if (buf) { const src = a.createBufferSource(); src.buffer = buf; src.connect(gain); src.start(); c.nodes.push(src); ok = true; }
+    }
+    if (!ok) { const fn = DEFAULTS[kind + '_' + key]; if (fn) { fn(a.currentTime + 0.02); c.nodes.push(...live); ok = true; } }
+    curOut = null;
+    return ok;
+  }
+  function isPlaying() { return !!current; }
+
   const buffers = new Map();
   async function customBuffer(ref) {
     if (buffers.has(ref)) return buffers.get(ref);
@@ -127,7 +170,7 @@
     if (fn) fn(a.currentTime + 0.02);
     return !!fn;
   }
-  window.Sounds = { play, unlock, ready, stopAll, DEFAULTS, customBuffer,
+  window.Sounds = { play, playControlled, stopCurrent, isPlaying, unlock, ready, stopAll, DEFAULTS, customBuffer,
     TIER_KEYS: ['hot', 'top', 'elite', 'npc', 'trash'],
     label: (kind, key) => kind === 'tier' ? ((Core.TIERS.find(t => t.key === key) || {}).name || key) : key };
 })();

@@ -448,7 +448,7 @@
   const LABELS = {
     START_EVENT: '開始活動', GOTO: '切換階段', INTRO_GO: '切換登場角色', RPS_MATCH: '抽出對戰', RPS_PICK: '登記出牌', RPS_REVEAL: '公布對戰結果', RPS_CANCEL: '取消這場對戰', RPS_FORCE_END: '直接結算消牌戰',
     PHOTO_NEXT: '抽出說故事的人', PHOTO_FLIP: '翻開照片', PHOTO_GUESS: '勾選猜對', PHOTO_SETTLE: '揭曉並結算照片', PHOTO_REPLAN: '重新套用照片安排', GACHA_SPIN: '轉動扭蛋', GACHA_MEME: '揭曉迷因', GACHA_CONFIRM: '確認交接',
-    JUDGE_CONFIRM: '確認評級', JUDGE_SPOT: '大螢幕顯示評級', AWARD_SET: '選擇特別獎得主', AWARD_REVEAL: '揭曉特別獎', LINEUP_GO: '上場名單切換',
+    JUDGE_CONFIRM: '確認評級', JUDGE_SPOT: '大螢幕顯示評級', AWARD_SET: '選擇特別獎得主', AWARD_REVEAL: '揭曉特別獎', AWARD_MUSIC: '播放特別獎音樂', AWARD_STOP: '停止特別獎音樂', LINEUP_GO: '上場名單切換',
   };
   const NOT_UNDOABLE = new Set(['VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
 
@@ -471,7 +471,7 @@
       g.gacha = { roster: gr, A, cur: A, round: 1, drawn: [], pending: null, exchanges: [], done: gr.length < 2 };
     }
     if ((phase === 'judge' || phase === 'awards' || phase === 'lineup') && !g.judge) {
-      g.judge = { ratings: {}, seq: 0, spot: null, awards: s.settings.awardNames.map(() => ({ winner: null, revealed: false })), focus: -1 };
+      g.judge = { ratings: {}, seq: 0, spot: null, suspense: -1, music: null, musicSeq: 0, awards: s.settings.awardNames.map(() => ({ winner: null, revealed: false })), focus: -1 };
     }
     if (phase === 'lineup' && !g.lineup) g.lineup = { idx: -1 };
     if (phase === 'video' && !g.video) g.video = { status: 'idle', seq: 0 };
@@ -490,6 +490,7 @@
       case 'GOTO': {
         if (!g.started || !PHASE_NAME[a.phase] || g.phase === a.phase) return null;
         initPhase(s, a.phase); g.phase = a.phase; g.bgm = null; s.ui.zoom = null;
+        if (g.judge && g.phase !== 'awards') { g.judge.suspense = -1; if (g.judge.music && g.judge.music.on) { g.judge.musicSeq = (g.judge.musicSeq || 0) + 1; g.judge.music = Object.assign({}, g.judge.music, { on: false, fade: true, seq: g.judge.musicSeq }); } }
         if (a.phase === 'video') { g.video.status = a.autoplay ? 'playing' : g.video.status; if (a.autoplay) g.video.seq++; }
         return s;
       }
@@ -640,12 +641,30 @@
       case 'AWARD_SET': {
         const j = g.judge; if (!j || a.i < 0 || a.i >= j.awards.length) return null;
         const w = a.id || null; if (w && (!g.roster.includes(w) || !inGift(s, w))) return null; if (j.awards[a.i].winner === w) return null;
-        j.awards[a.i].winner = w; if (!w) j.awards[a.i].revealed = false; return s;
+        j.awards[a.i].winner = w; if (!w) j.awards[a.i].revealed = false;
+        if (j.suspense === a.i) { j.suspense = -1; if (j.music && j.music.i === a.i) j.musicSeq = (j.musicSeq || 0) + 1; j.music = Object.assign({}, j.music, { on: false, fade: true, seq: j.musicSeq }); }
+        return s;
+      }
+      case 'AWARD_MUSIC': { // 先播放這個獎的音樂：大螢幕進入懸念畫面（不顯示得主）
+        const j = g.judge; if (!j || g.phase !== 'awards') return null; const aw = j.awards[a.i];
+        if (!aw || !aw.winner || aw.revealed) return null;
+        if (j.suspense === a.i && j.music && j.music.on && j.music.i === a.i) return null;
+        j.musicSeq = (j.musicSeq || 0) + 1;
+        j.suspense = a.i; j.music = { i: a.i, seq: j.musicSeq, on: true, fade: false };
+        return s;
+      }
+      case 'AWARD_STOP': { // 停止音樂（懸念畫面保留）
+        const j = g.judge; if (!j || !j.music || !j.music.on) return null;
+        j.musicSeq = (j.musicSeq || 0) + 1; j.music = Object.assign({}, j.music, { on: false, fade: true, seq: j.musicSeq });
+        return s;
       }
       case 'AWARD_REVEAL': {
         const j = g.judge; if (!j || g.phase !== 'awards') return null; const aw = j.awards[a.i];
         if (!aw || !aw.winner) return null; if (aw.revealed && j.focus === a.i) return null;
-        aw.revealed = true; j.focus = a.i; return s;
+        const keep = j.suspense === a.i && j.music && j.music.on && j.music.i === a.i; // 已在播這個獎的音樂 → 不重播
+        aw.revealed = true; j.focus = a.i; j.suspense = -1;
+        if (!keep) { j.musicSeq = (j.musicSeq || 0) + 1; j.music = { i: a.i, seq: j.musicSeq, on: true, fade: false }; }
+        return s;
       }
       case 'LINEUP_GO': {
         if (g.phase !== 'lineup') return null; const n = g.roster.length;

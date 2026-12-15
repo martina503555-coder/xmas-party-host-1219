@@ -136,10 +136,16 @@
   function awardScene(s) {
     const g = s.game, j = g.judge, names = s.settings.awardNames;
     const list = `<div class="award-list">${names.map((nmx, i) => { const a = j.awards[i]; return `<span class="a ${j.focus === i ? 'on' : ''}">${esc(nmx)}${a && a.revealed ? '：' + nm(s, a.winner) : ''}</span>`; }).join('')}</div>`;
+    const sus = j.suspense;
+    if (sus != null && sus >= 0 && j.awards[sus] && !j.awards[sus].revealed) {
+      // 懸念畫面：只顯示獎名與「得獎的是……」，不放入任何得主資訊
+      const dots = `<span class="sus-dots"><i>.</i><i>.</i><i>.</i><i>.</i><i>.</i><i>.</i></span>`;
+      return { key: `award-suspense-${sus}`, html: `<div class="sus-spot"></div><div class="sus-spot two"></div><div class="hdr">特別獎</div><div class="award-name gold sus-name">🏆 ${esc(names[sus])}</div><div class="sus-q">？</div><div class="sus-text">得獎的是${dots}</div>${list}` };
+    }
     const a = j.awards[j.focus];
     if (j.focus < 0 || !a || !a.revealed || !a.winner) return { key: 'award-teaser', html: `<div class="hdr">特別獎</div><h1 class="mega gold title-glow">五大特別獎</h1><div class="sub">得主從 <b>銀色彈珠</b> 開始！</div>${list}` };
     const p = Core.playerOf(s, a.winner) || {};
-    return { key: `award-${j.focus}-${a.winner}`, html: `${stars()}<div class="hdr">特別獎</div><div class="award-name gold">🏆 ${esc(names[j.focus])}</div><div class="award-row">${avBox(s, a.winner)}<div class="meme-box av-box">${imgTag(p.meme, '（未匯入迷因圖）')}</div></div><div class="role-name" style="font-size:calc(var(--u)*4);margin-top:calc(var(--u)*1)">${nm(s, a.winner)}</div>${list}` };
+    return { key: `award-${j.focus}-${a.winner}`, html: `${stars()}<div class="award-burst">${Array.from({length:28},(_,i)=>`<i style="--a:${i*12.86}deg;--c:${['#ffd166','#ff4d6d','#5ef38c','#6fc3ff','#fff'][i%5]}"></i>`).join('')}</div><div class="hdr">特別獎</div><div class="award-name gold">🏆 ${esc(names[j.focus])}</div><div class="award-row">${avBox(s, a.winner)}<div class="meme-box av-box">${imgTag(p.meme, '（未匯入迷因圖）')}</div></div><div class="role-name" style="font-size:calc(var(--u)*4);margin-top:calc(var(--u)*1)">${nm(s, a.winner)}</div>${list}` };
   }
   function lineupScene(s) {
     const g = s.game, L = Core.lineup(s), idx = g.lineup.idx, cap = s.settings.marbleCap;
@@ -273,12 +279,13 @@
           if (!firstRender && k) {
             const f = k.split(':')[0], g2 = s.game;
             if (f === 'stamp' && g2.judge && g2.judge.spot && g2.judge.ratings[g2.judge.spot]) { const tier = g2.judge.ratings[g2.judge.spot].tier; tierFx(tier); if (st.isPlayer() && !opts.mute && window.Sounds) Sounds.play('tier', tier, s.settings); }
-            else if (f === 'fanfare' && k.startsWith('fanfare:a')) { if (st.isPlayer() && !opts.mute && window.Sounds) Sounds.play('award', String(g2.judge.focus), s.settings); else if (st.isPlayer() && !opts.mute) SFX.fanfare(); }
+            else if (f === 'fanfare' && k.startsWith('fanfare:a')) { /* 頒獎音樂改由 syncAwardMusic 控制 */ }
             else if (st.isPlayer() && !opts.mute) { SFX[f] && SFX[f](); if (f === 'spin') setTimeout(() => SFX.open(), 2700); }
           }
           lastSfx = k;
         }
         firstRender = false;
+        syncAwardMusic(s, st.isPlayer(), opts.mute);
       },
       async syncMedia() {
         const s = state; if (!s) return; const g = s.game; const player = st.isPlayer();
@@ -306,6 +313,20 @@
       },
       video, bgm, root,
     };
+  /* ---- 頒獎音樂：依狀態播放／停止，揭曉時若同一首正在播就不重播 ---- */
+    let lastMusicSeq = null, musicInited = false;
+    function syncAwardMusic(s, isPlayer, mute) {
+      const g = s.game, j = g.judge; const m = j && j.music;
+      const seq = m ? m.seq : 0;
+      if (!musicInited) { musicInited = true; lastMusicSeq = seq; return; } // 開啟／重整時不自動補播
+      if (seq === lastMusicSeq) return;
+      lastMusicSeq = seq;
+      if (!window.Sounds || !isPlayer || mute) return;
+      if (m && m.on && g.phase === 'awards') Sounds.playControlled('award', String(m.i), s.settings);
+      else Sounds.stopCurrent(true);
+    }
+
+
     video.addEventListener('ended', () => { if (st.isPlayer() && state && state.game.phase === 'video') st.onVideoEnded(state.game.video.seq); });
     root.addEventListener('click', e => {
       const zbtn = e.target.closest('[data-zoom]');

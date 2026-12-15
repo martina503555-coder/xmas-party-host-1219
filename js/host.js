@@ -220,8 +220,15 @@
   }
   function awardsCtrl(s) {
     const g = s.game, j = g.judge, names = s.settings.awardNames;
-    let h = `<h2>五個特別獎</h2><p class="hint">選好得主（可重複）後按「揭曉」，大螢幕才顯示獎名、得主大頭照和迷因圖。有任一獎的人從 <b>銀色彈珠</b> 開始；不另外加總分。</p>`;
-    h += `<table class="t"><tr><th>獎項</th><th>得主（只在主持畫面）</th><th></th></tr>${names.map((n, i) => { const a = j.awards[i] || { winner: null }; return `<tr><td><b>${esc(n)}</b></td><td><select data-cmd="awardSet" data-i="${i}"><option value="">（從缺／未選）</option>${g.roster.filter(id => Core.inGift(s, id) || a.winner === id).map(id => `<option value="${id}" ${a.winner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select></td><td>${B(a.revealed ? (j.focus === i ? '✔ 大螢幕顯示中' : '再顯示一次') : '🎉 揭曉', { type: 'AWARD_REVEAL', i }, a.revealed ? '' : 'primary', a.winner && !(a.revealed && j.focus === i) ? '' : 'disabled')}</td></tr>`; }).join('')}</table>`;
+    const mus = j.music, sus = j.suspense;
+    const playing = !!(mus && mus.on);
+    let h = `<h2>五個特別獎</h2><p class="hint">選好得主後，可以先按「▶ 播放音樂」：大螢幕會出現懸念畫面（獎名＋「得獎的是……」），音樂開始播放，<b>還不會顯示得主</b>。等音樂到高潮時按「🎉 揭曉」，得主大頭照和迷因圖才出現，音樂繼續播、不會重頭開始。<br>也可以不播音樂直接按「揭曉」，音樂會在揭曉時開始（和以前一樣）。換下一個獎、離開這個階段或按「⏹ 停止音樂」時，音樂會淡出停止。有任一獎的人從 <b>銀色彈珠</b> 開始；不另外加總分。</p>`;
+    const status = sus != null && sus >= 0 ? `大螢幕：懸念畫面「${esc(names[sus])}」` : (j.focus >= 0 ? `大螢幕：已揭曉「${esc(names[j.focus])}」` : '大螢幕：特別獎開場');
+    h += `<div class="panel">${status}　｜　音樂：<b>${playing ? '▶ 播放中（' + esc(names[mus.i] || '') + '）' : '⏹ 沒有播放'}</b> <button class="btn sm" data-a="AWARD_STOP" ${playing ? '' : 'disabled'}>⏹ 停止音樂</button></div>`;
+    h += `<table class="t"><tr><th>獎項</th><th>得主（只在主持畫面）</th><th>步驟</th></tr>${names.map((n, i) => { const a = j.awards[i] || { winner: null }; const inSus = sus === i && !a.revealed;
+      const musicBtn = B(inSus && playing ? '▶ 音樂播放中' : '▶ 播放音樂', { type: 'AWARD_MUSIC', i }, inSus ? 'on' : '', a.winner && !a.revealed && !(inSus && playing) ? '' : 'disabled');
+      const revBtn = B(a.revealed ? (j.focus === i ? '✔ 大螢幕顯示中' : '再顯示一次') : '🎉 揭曉', { type: 'AWARD_REVEAL', i }, a.revealed ? '' : 'primary', a.winner && !(a.revealed && j.focus === i) ? '' : 'disabled');
+      return `<tr><td><b>${esc(n)}</b></td><td><select data-cmd="awardSet" data-i="${i}"><option value="">（從缺／未選）</option>${g.roster.filter(id => Core.inGift(s, id) || a.winner === id).map(id => `<option value="${id}" ${a.winner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select></td><td>${musicBtn} ${revBtn}</td></tr>`; }).join('')}</table>`;
     h += `<div class="row" style="margin-top:14px">${go('lineup', '🎯 總分與彈珠檯上場名單 →')}</div>`;
     return h;
   }
