@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音效與音樂・後台</title><link rel="stylesheet" href="css/style.css">
+<style>
+body{background:#0f1a12;color:#f2f2ea;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0;padding:20px}
+h1{color:#ffd166;margin:0 0 6px} h2{color:#ffd166;border-bottom:1px solid #3b5a40;padding-bottom:4px;margin-top:26px}
+.note{background:#1d2b1f;border-left:4px solid #ffd166;padding:10px 14px;border-radius:6px;line-height:1.7}
+table{border-collapse:collapse;width:100%;margin-top:8px} td,th{border-bottom:1px solid #2c4430;padding:10px 8px;text-align:left;vertical-align:middle}
+button,.btn{background:#2f5d3a;color:#fff;border:1px solid #5d8a66;border-radius:8px;padding:7px 12px;font-size:15px;cursor:pointer;margin:2px}
+button.primary{background:#c8891a;border-color:#ffd166} button.red{background:#7a2a2a}
+.src{font-size:14px;color:#bfe3c4} .src.custom{color:#ffd166}
+.msg{position:fixed;right:16px;bottom:16px;background:#000c;padding:10px 14px;border-radius:8px;display:none}
+a{color:#ffd166}
+</style></head>
+<body>
+<h1>🔊 音效與音樂・後台</h1>
+<p><a href="host.html">← 回主持畫面</a></p>
+<div class="note">
+・這裡可以上傳「裁判評級」五個等級的音效，以及「五個特別獎」揭曉時的音樂（MP3、WAV、M4A、OGG 都可以）。沒上傳的項目會使用內建音效。<br>
+・<b>上傳的檔案只存在這台電腦的這個瀏覽器裡</b>（和照片、BGM 一樣）。換電腦或換瀏覽器要重新上傳；清除瀏覽器資料也會消失。<br>
+・修改後會自動同步到已開啟的主持畫面和大螢幕。<br>
+・如果完全沒聲音，請先點一下頁面上任何地方啟用聲音。大螢幕視窗第一次開啟時也要點一下畫面。
+</div>
+<h2>⚖️ 裁判評級音效</h2>
+<table id="tierTbl"></table>
+<h2>🏆 特別獎揭曉音樂</h2>
+<table id="awardTbl"></table>
+<div style="margin-top:20px"><button class="red" id="resetAll">全部恢復內建音效</button></div>
+<div class="msg" id="msg"></div>
+<input type="file" id="pick" accept="audio/*" hidden>
+<script src="js/core.js"></script><script src="js/store.js"></script><script src="js/sounds.js"></script>
+<script>
+(function () {
+  const ctx = { state: Store.loadState() || Core.demoState(), undo: Store.loadUndo() };
+  const S = () => ctx.state;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function msg(t) { const m = document.getElementById('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg._t); msg._t = setTimeout(() => m.style.display = 'none', 2200); }
+  function save() { Store.saveAll(ctx); }
+  function reload() { const s2 = Store.loadState(); if (s2) { ctx.state = s2; ctx.undo = Store.loadUndo(); } render(); }
+  Store.on(m => { if (m.t === 'state') reload(); });
+  const ref = (kind, key) => ((S().settings.sounds || {})[kind] || {})[key] || null;
+  function rows(kind) {
+    if (kind === 'tier') return Core.TIERS.map(t => ({ key: t.key, name: t.name + '（' + ({ hot: '超屌音效＋煙火', top: '華麗音效＋煙火', elite: '明亮音效＋閃光', npc: '平淡音效', trash: '放屁音效＋💩 掉落' }[t.key]) + '）' }));
+    return S().settings.awardNames.map((n, i) => ({ key: String(i), name: `第 ${i + 1} 獎：${n}` }));
+  }
+  function table(kind) {
+    return `<tr><th style="width:40%">項目</th><th>目前使用</th><th>操作</th></tr>` + rows(kind).map(r => {
+      const c = ref(kind, r.key);
+      return `<tr><td><b>${esc(r.name)}</b></td><td class="src ${c ? 'custom' : ''}">${c ? '📁 已上傳的檔案：' + esc(c.name || '自訂音效') : '🎵 內建音效'}</td>
+        <td><button data-act="play" data-kind="${kind}" data-key="${r.key}">▶ 試聽</button>
+        <button class="primary" data-act="up" data-kind="${kind}" data-key="${r.key}">⬆ ${c ? '更換' : '上傳'}檔案</button>
+        <button data-act="reset" data-kind="${kind}" data-key="${r.key}" ${c ? '' : 'disabled'}>↺ 恢復內建</button></td></tr>`;
+    }).join('');
+  }
+  function render() { document.getElementById('tierTbl').innerHTML = table('tier'); document.getElementById('awardTbl').innerHTML = table('award'); }
+  function pick() { return new Promise(res => { const i = document.getElementById('pick'); i.value = ''; i.onchange = () => res(i.files[0] || null); i.click(); }); }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+    Sounds.unlock();
+    const kind = b.dataset.kind, key = b.dataset.key, act = b.dataset.act;
+    const sd = S().settings.sounds = S().settings.sounds || { tier: {}, award: {} }; sd[kind] = sd[kind] || {};
+    if (act === 'play') { const ok = await Sounds.play(kind, key, S().settings); if (!ok) msg('無法播放，請再點一下頁面後重試'); }
+    else if (act === 'up') {
+      const f = await pick(); if (!f) return;
+      if (!/^audio\//.test(f.type) && !/\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)) { alert('請選擇音訊檔（MP3、WAV、M4A、OGG）'); return; }
+      const old = sd[kind][key];
+      const r = await Store.importFile(f, 'snd_' + kind + '_' + key);
+      sd[kind][key] = { ref: r, name: f.name };
+      if (old && old.ref) Store.removeRef(old.ref);
+      save(); render(); msg('已上傳：' + f.name);
+    } else if (act === 'reset') {
+      const old = sd[kind][key]; if (old && old.ref) Store.removeRef(old.ref);
+      delete sd[kind][key]; save(); render(); msg('已恢復內建音效');
+    }
+  });
+  document.getElementById('resetAll').addEventListener('click', () => {
+    if (!confirm('全部恢復內建音效？已上傳的音效會被移除。')) return;
+    const sd = S().settings.sounds || { tier: {}, award: {} };
+    ['tier', 'award'].forEach(k => Object.values(sd[k] || {}).forEach(v => v && v.ref && Store.removeRef(v.ref)));
+    S().settings.sounds = { tier: {}, award: {} }; save(); render(); msg('已全部恢復內建音效');
+  });
+  render();
+  window.__snd = ctx;
+})();
+</script>
+</body></html>

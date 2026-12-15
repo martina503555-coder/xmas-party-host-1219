@@ -46,6 +46,9 @@
       photoOrderMode: 'random',
       photoOrder: [],
       photoAssign: {},
+      demoAssign: {},
+      part: { rpsOut: [], giftOut: [], photoHost: [] },
+      sounds: { tier: {}, award: {} },
       marbleTable: [[0, 5, 1], [6, 8, 2], [9, 11, 3], [12, 14, 4], [15, 17, 5], [18, 20, 6], [21, 23, 7], [24, 26, 8], [27, 28, 9]],
       marbleCap: 28,
     };
@@ -58,6 +61,22 @@
     });
   }
   function emptyGame() { return { phase: null, roster: [], started: false, startedAt: null }; }
+
+  /* ---------- 各環節參加設定 ---------- */
+  function partOf(s) { const p = (s.settings && s.settings.part) || {}; return { rpsOut: p.rpsOut || [], giftOut: p.giftOut || [], photoHost: p.photoHost || [] }; }
+  function baseRoster(s) {
+    if (s.game && s.game.started && Array.isArray(s.game.roster) && s.game.roster.length) return s.game.roster.slice();
+    return s.players.filter(p => p.present).map(p => p.id);
+  }
+  function segRoster(s, seg) {
+    const base = baseRoster(s), pt = partOf(s);
+    if (seg === 'rps') return s.game && s.game.rps && s.game.rps.roster ? s.game.rps.roster.slice() : base.filter(id => !pt.rpsOut.includes(id));
+    if (seg === 'gift') return s.game && s.game.gacha && s.game.gacha.roster ? s.game.gacha.roster.slice() : base.filter(id => !pt.giftOut.includes(id));
+    if (seg === 'photo') return base.filter(id => !pt.photoHost.includes(id));
+    if (seg === 'demo') return base.filter(id => pt.photoHost.includes(id));
+    return base;
+  }
+  const inGift = (s, id) => segRoster(s, 'gift').includes(id);
   function demoState() { return { v: 1, players: demoPlayers(), settings: defaultSettings(), game: emptyGame(), ui: { scoreboard: false, skip: 0, zoom: null } }; }
 
   const nameOf = (s, id) => { const p = s.players.find(x => x.id === id); return p ? p.name : '（已刪除）'; };
@@ -79,9 +98,20 @@
   function computeScores(s) {
     const g = s.game, st = s.settings, roster = g.roster || [];
     const out = {};
-    roster.forEach(id => { out[id] = { id, name: nameOf(s, id), rps: 0, rpsRank: null, photo: 0, rating: 0, tier: null, ratingSeq: null, awards: [], total: 0 }; });
-    if (g.rps) g.rps.finishOrder.forEach((id, i) => { if (out[id]) { out[id].rpsRank = i + 1; out[id].rps = rpsPointsFor(i + 1, roster.length, st); } });
-    if (g.photo) g.photo.rounds.forEach(r => (r.awarded || []).forEach(id => { if (out[id]) out[id].photo += r.pts; }));
+    roster.forEach(id => { out[id] = { id, name: nameOf(s, id), rps: 0, rpsRank: null, rpsTied: false, rpsSkip: false, giftSkip: false, photo: 0, rating: 0, tier: null, ratingSeq: null, awards: [], total: 0 }; });
+    if (g.rps) {
+      const rr = g.rps, rp = rr.roster || roster;
+      rp.forEach(id => { if (out[id] && rr.ended) { out[id].rpsRank = rr.ranks ? rr.ranks[id] : null; } });
+      roster.forEach(id => { if (out[id] && !rp.includes(id)) out[id].rpsSkip = true; });
+      if (rr.ended) {
+        if (rr.ranks) rp.forEach(id => { if (out[id]) out[id].rps = rr.pts && rr.pts[id] != null ? rr.pts[id] : 0; });
+        else rr.finishOrder.forEach((id, i) => { if (out[id]) { out[id].rpsRank = i + 1; out[id].rps = rpsPointsFor(i + 1, rp.length, st); } });
+        const cnt = {}; rp.forEach(id => { const k = out[id] && out[id].rpsRank; if (k != null) cnt[k] = (cnt[k] || 0) + 1; });
+        rp.forEach(id => { if (out[id] && cnt[out[id].rpsRank] > 1) out[id].rpsTied = true; });
+      }
+    }
+    const giftR = segRoster(s, 'gift'); roster.forEach(id => { if (out[id] && !giftR.includes(id)) out[id].giftSkip = true; });
+    if (g.photo) g.photo.rounds.forEach(r => { if (r.demo) return; (r.awarded || []).forEach(id => { if (out[id]) out[id].photo += r.pts; }); });
     if (g.judge) {
       Object.entries(g.judge.ratings).forEach(([id, r]) => { if (out[id]) { out[id].tier = r.tier; out[id].ratingSeq = r.seq; out[id].rating = st.ratingPts[r.tier] || 0; } });
       g.judge.awards.forEach((a, i) => { if (a.winner && out[a.winner]) out[a.winner].awards.push(i); });
@@ -93,7 +123,8 @@
     const sc = computeScores(s);
     const arr = Object.values(sc);
     arr.sort((a, b) => {
-      const ta = a.tier ? TIER_INDEX[a.tier] : 99, tb = b.tier ? TIER_INDEX[b.tier] : 99;
+      // 沒參加交換禮物的人（沒有評級）排在最後
+      const ta = a.tier ? TIER_INDEX[a.tier] : (a.giftSkip ? 100 : 99), tb = b.tier ? TIER_INDEX[b.tier] : (b.giftSkip ? 100 : 99);
       if (ta !== tb) return ta - tb;
       return (a.ratingSeq || 1e9) - (b.ratingSeq || 1e9) || (s.game.roster.indexOf(a.id) - s.game.roster.indexOf(b.id));
     });
@@ -105,6 +136,10 @@
     const w = []; const present = s.players.filter(p => p.present);
     const n = present.length;
     if (n < 3) w.push({ level: 'error', text: `出席人數只有 ${n} 位，照片故事至少需要 3 位。` });
+    const pn = segRoster(s, 'photo').length, ph = segRoster(s, 'demo');
+    if (ph.length && pn < 3) w.push({ level: 'error', text: `照片故事扣掉主持人示範後只剩 ${pn} 位參加者，至少需要 3 位。` });
+    const rn = segRoster(s, 'rps').length, gn = segRoster(s, 'gift').length;
+    if (rn < n || gn < n) { if (rn < 2) w.push({ level: 'warn', text: `消牌戰只剩 ${rn} 位參加，無法對戰。` }); if (gn < 2) w.push({ level: 'warn', text: `交換禮物只剩 ${gn} 位參加，無法交換。` }); }
     if (s.settings.photoMode === 'manual' && n >= 3) {
       const stt = photoAssignStatus(s);
       if (!stt.complete) {
@@ -140,9 +175,13 @@
     const own = (r.own === 0 || r.own === 1 || r.own === 2) ? r.own : (r.own === '0' || r.own === '1' || r.own === '2' ? +r.own : null);
     return { own, decoys: [parseDecoy(r.decoys && r.decoys[0]), parseDecoy(r.decoys && r.decoys[1])] };
   }
-  function presentIds(s) {
-    if (s.game && s.game.started && Array.isArray(s.game.roster) && s.game.roster.length) return s.game.roster.slice();
-    return s.players.filter(p => p.present).map(p => p.id);
+  function presentIds(s) { // 照片安排用：參加照片故事的人（不含主持人示範）
+    return segRoster(s, 'photo');
+  }
+  function demoRow(s, id) {
+    const r = ((s.settings && s.settings.demoAssign) || {})[id] || {};
+    const own = (r.own === 0 || r.own === 1 || r.own === 2) ? r.own : null;
+    return { own, decoys: [parseDecoy(r.decoys && r.decoys[0]), parseDecoy(r.decoys && r.decoys[1])] };
   }
   function photoAssignStatus(s) {
     const roster = presentIds(s);
@@ -177,68 +216,131 @@
       const missing = roster.filter(id => !ord.includes(id));
       if (missing.length) issues.push({ level: 'info', text: `上台順序還沒排進：${missing.map(id => nameOf(s, id)).join('、')}（可用「其餘自動補齊」，或進入遊戲時會依名單順序補在後面）` });
     }
+    const hosts = segRoster(s, 'demo'); const drows = {};
+    hosts.forEach(hid => {
+      const row = demoRow(s, hid); drows[hid] = row;
+      const f = (row.own != null ? 1 : 0) + row.decoys.filter(Boolean).length;
+      if (f > 0 && f < 3 && s.settings.photoMode === 'manual') issues.push({ level: 'info', teller: hid, text: `主持人示範（${nameOf(s, hid)}）還沒填完，可用「其餘自動補齊」` });
+      if (row.own != null) addUse(pk(hid, row.own), { teller: hid, where: 'own' });
+      row.decoys.forEach((d, i) => {
+        if (!d) return;
+        if (!roster.includes(d.owner)) issues.push({ level: 'error', teller: hid, text: `主持人示範（${nameOf(s, hid)}）的陪襯 ${i + 1} 必須是參加照片故事的玩家` });
+        // 示範陪襯不計入重複
+      });
+      if (row.decoys[0] && row.decoys[1] && row.decoys[0].owner === row.decoys[1].owner) issues.push({ level: 'error', teller: hid, text: `主持人示範（${nameOf(s, hid)}）的兩張陪襯必須來自兩位不同的玩家` });
+    });
+    // 重新計算重複（示範輪只用主持人自己的照片計入重複；示範陪襯允許與正式輪重複）
+    for (let i = issues.length - 1; i >= 0; i--) if (issues[i].key) issues.splice(i, 1);
+    Object.entries(used).forEach(([key, recs]) => {
+      if (recs.length < 2) return;
+      const parts = key.split(':'), owner = parts[0], slot = +parts[1];
+      issues.push({ level: 'error', teller: recs[1].teller, key, text: `${nameOf(s, owner)} 的第 ${slot + 1} 張照片用了 ${recs.length} 次：` + recs.map(r => `${nameOf(s, r.teller)}（${r.where === 'own' ? '本人' : '陪襯'}）`).join('、') });
+    });
     const errors = issues.filter(i => i.level === 'error');
-    const complete = roster.length >= 3 && !errors.length && roster.every(tid => {
+    const demoComplete = hosts.every(h => { const r = drows[h]; return r.own != null && r.decoys[0] && r.decoys[1] && r.decoys[0].owner !== r.decoys[1].owner; });
+    const complete = demoComplete && roster.length >= 3 && !errors.length && roster.every(tid => {
       const r = rows[tid];
       return r.own != null && r.decoys[0] && r.decoys[1] && r.decoys[0].owner !== r.decoys[1].owner && r.decoys[0].owner !== tid && r.decoys[1].owner !== tid;
     });
-    return { issues, errors, rows, used, complete, roster };
+    return { issues, errors, rows, used, complete, roster, hosts, drows };
   }
   function autoFillPhotoAssign(s) {
     const roster = presentIds(s);
     if (roster.length < 3) return { ok: false, assign: {}, order: [], issues: [{ level: 'error', text: '出席不足 3 位，無法安排照片。' }] };
     const assign = {};
     roster.forEach(id => { assign[id] = assignRow(s.settings.photoAssign, id); });
+    const hosts = segRoster(s, 'demo'); const demo = {};
+    hosts.forEach(h => { demo[h] = demoRow(s, h); });
+    const rowOf = tid => assign[tid] || demo[tid];
     const used = {};
     roster.forEach(tid => {
       const r = assign[tid];
       if (r.own != null && used[pk(tid, r.own)] == null) used[pk(tid, r.own)] = tid;
       r.decoys.forEach(d => { if (d && used[pk(d.owner, d.slot)] == null) used[pk(d.owner, d.slot)] = tid; });
     });
+    hosts.forEach(h => {
+      const r = demo[h];
+      if (r.own != null && used[pk(h, r.own)] == null) used[pk(h, r.own)] = h;
+      // 示範輪的陪襯可以和正式輪重複（正式輪已用完全部參加者照片），不佔用
+    });
     const holes = [];
+    hosts.forEach(tid => {
+      const r = demo[tid];
+      if (r.own == null) holes.push({ type: 'own', tid });
+      r.decoys.forEach((d, i) => { if (d && !roster.includes(d.owner)) r.decoys[i] = null; }); // 陪襯稍後另外補（可與正式輪重複）
+    });
     roster.forEach(tid => {
       const r = assign[tid];
       if (r.own == null) holes.push({ type: 'own', tid });
       r.decoys.forEach((d, i) => { if (!d) holes.push({ type: 'decoy', tid, i }); });
     });
     function remain(owner) { return [0, 1, 2].filter(slot => used[pk(owner, slot)] == null); }
-    function solve(h) {
-      if (h >= holes.length) return true;
-      const hole = holes[h], r = assign[hole.tid];
-      if (hole.type === 'own') {
-        const cands = shuffle(remain(hole.tid));
-        for (let i = 0; i < cands.length; i++) {
-          const slot = cands[i], k = pk(hole.tid, slot);
-          used[k] = hole.tid; r.own = slot;
-          if (solve(h + 1)) return true;
-          delete used[k]; r.own = null;
-        }
-        return false;
-      }
+    // 回溯搜尋：每次挑「可選最少」的空位先填（MRV），並限制步數；超過就換順序重試，避免卡住
+    let budget = 0, exhausted = false;
+    const done = holes.map(() => false);
+    function candsFor(hole) {
+      const r = rowOf(hole.tid);
+      if (hole.type === 'own') return shuffle(remain(hole.tid)).map(slot => ({ owner: hole.tid, slot }));
       const other = r.decoys[1 - hole.i];
       const banned = {}; banned[hole.tid] = true; if (other) banned[other.owner] = true;
-      const cands = [];
-      roster.forEach(owner => { if (!banned[owner]) remain(owner).forEach(slot => cands.push({ owner, slot })); });
-      const mix = shuffle(cands);
-      for (let i = 0; i < mix.length; i++) {
-        const c = mix[i], k = pk(c.owner, c.slot);
-        used[k] = hole.tid; r.decoys[hole.i] = { owner: c.owner, slot: c.slot };
-        if (solve(h + 1)) return true;
-        delete used[k]; r.decoys[hole.i] = null;
+      const c = []; roster.forEach(owner => { if (!banned[owner]) remain(owner).forEach(slot => c.push({ owner, slot })); });
+      return shuffle(c);
+    }
+    function solve(depth) {
+      if (depth >= holes.length) return true;
+      if (--budget < 0) { exhausted = true; return false; }
+      let bi = -1, bc = null;
+      for (let i = 0; i < holes.length; i++) {
+        if (done[i]) continue;
+        const c = candsFor(holes[i]);
+        if (!bc || c.length < bc.length) { bi = i; bc = c; if (!c.length) break; }
       }
+      if (!bc.length) return false;
+      const hole = holes[bi], r = rowOf(hole.tid);
+      done[bi] = true;
+      for (const c of bc) {
+        const k = pk(c.owner, c.slot);
+        if (used[k] != null) continue;
+        used[k] = hole.tid;
+        if (hole.type === 'own') r.own = c.slot; else r.decoys[hole.i] = { owner: c.owner, slot: c.slot };
+        if (solve(depth + 1)) return true;
+        delete used[k];
+        if (hole.type === 'own') r.own = null; else r.decoys[hole.i] = null;
+        if (exhausted) break;
+      }
+      done[bi] = false;
       return false;
     }
-    const filledOk = holes.length === 0 || solve(0);
+    let filledOk = holes.length === 0;
+    const snapAssign = clone(assign), snapUsed = clone(used);
+    for (let attempt = 0; !filledOk && attempt < 40; attempt++) {
+      budget = 3000; exhausted = false; done.fill(false);
+      filledOk = solve(0);
+      if (!filledOk) { // 還原後重試（保留原本指定的位置）
+        Object.keys(assign).forEach(k => { assign[k] = clone(snapAssign[k]); });
+        Object.keys(used).forEach(k => { delete used[k]; }); Object.assign(used, clone(snapUsed));
+      }
+    }
+
+    hosts.forEach(h => { // 示範輪陪襯：兩位不同的參加者，各取一張（允許與正式輪重複）
+      const r = demo[h];
+      r.decoys.forEach((d, i) => {
+        if (d) return;
+        const other = r.decoys[1 - i];
+        const cands = shuffle(roster.filter(o => !other || o !== other.owner));
+        if (cands.length) r.decoys[i] = { owner: cands[0], slot: pick([0, 1, 2]) };
+      });
+    });
     let order = (s.settings.photoOrder || []).filter(id => roster.includes(id));
     order = order.concat(roster.filter(id => !order.includes(id)));
-    const next = Object.assign(clone(s), { settings: Object.assign({}, s.settings, { photoAssign: assign, photoOrder: s.settings.photoOrderMode === 'manual' ? order : (s.settings.photoOrder || []) }) });
+    const next = Object.assign(clone(s), { settings: Object.assign({}, s.settings, { photoAssign: assign, demoAssign: demo, photoOrder: s.settings.photoOrderMode === 'manual' ? order : (s.settings.photoOrder || []) }) });
     const status = photoAssignStatus(next);
     if (!filledOk || !status.complete) {
       const issues = status.issues.slice();
       if (!filledOk) issues.unshift({ level: 'error', text: '目前的指定互相衝突或剩餘照片不夠，無法自動補齊。請先修正紅色警告，再試一次。' });
       return { ok: false, assign, order, issues };
     }
-    return { ok: true, assign, order, issues: [] };
+    return { ok: true, assign, demo, order, issues: [] };
   }
   function buildPhotoPlan(roster) {
     const n = roster.length; if (n < 3) return null;
@@ -276,18 +378,70 @@
     return { plan, order };
   }
   function buildPhotoPlanFromSettings(s, roster) {
-    roster = roster || presentIds(s);
+    const full = roster || baseRoster(s);
+    const pt = partOf(s);
+    roster = full.filter(id => !pt.photoHost.includes(id));
+    const hosts = full.filter(id => pt.photoHost.includes(id));
     if (roster.length < 3) return null;
     const st = s.settings || {};
-    if (st.photoMode !== 'manual') return buildPhotoPlan(roster);
-    const status = photoAssignStatus(s);
-    let assign = st.photoAssign, order = st.photoOrder;
-    if (!status.complete) {
-      const filled = autoFillPhotoAssign(s);
-      if (!filled.ok) return null;
-      assign = filled.assign; order = filled.order;
+    let res, demoAssign = st.demoAssign || {};
+    if (st.photoMode !== 'manual') res = buildPhotoPlan(roster);
+    else {
+      const status = photoAssignStatus(s);
+      let assign = st.photoAssign, order = st.photoOrder;
+      if (!status.complete) {
+        const filled = autoFillPhotoAssign(s);
+        if (!filled.ok) return null;
+        assign = filled.assign; order = filled.order; demoAssign = filled.demo || demoAssign;
+      }
+      res = planFromAssignment(s, roster, assign, st.photoOrderMode, order);
     }
-    return planFromAssignment(s, roster, assign, st.photoOrderMode, order);
+    if (!res) return null;
+    if (hosts.length) {
+      const used = new Set();
+      Object.values(res.plan).forEach(pl => pl.cards.forEach(c => used.add(pk(c.owner, c.slot))));
+      const demos = [];
+      hosts.forEach(h => {
+        let cards = null;
+        const dr = demoRow({ settings: { demoAssign } }, h);
+        if (st.photoMode === 'manual' && dr.own != null && dr.decoys[0] && dr.decoys[1]) {
+          cards = shuffle([{ owner: h, slot: dr.own, real: true }, { owner: dr.decoys[0].owner, slot: dr.decoys[0].slot, real: false }, { owner: dr.decoys[1].owner, slot: dr.decoys[1].slot, real: false }]);
+        } else {
+          const ownSlots = shuffle([0, 1, 2].filter(k => !used.has(pk(h, k))));
+          // 正式輪已用完所有參加者的照片，示範輪的陪襯從參加者中另選（可與正式輪重複），兩張來自不同玩家
+          const owners = shuffle(roster);
+          if (ownSlots.length && owners.length >= 2) {
+            const d = owners.slice(0, 2).map(o => ({ owner: o, slot: pick([0, 1, 2]), real: false }));
+            cards = shuffle([{ owner: h, slot: ownSlots[0], real: true }, ...d]);
+          }
+        }
+        if (cards) { cards.forEach(c => used.add(pk(c.owner, c.slot))); res.plan[h] = { cards, answer: cards.findIndex(c => c.real), demo: true }; demos.push(h); }
+      });
+      res.order = demos.concat(res.order); res.demos = demos;
+    }
+    return res;
+  }
+
+  const rpsRoster = g => (g.rps && g.rps.roster) || g.roster;
+  /* 名次：已清空手牌的人依清空順序（同輪一起清空＝同名次）；直接結算時剩下的人依剩餘手牌少→多，同張數同名次。
+     並列採標準競賽排名（1,2,2,4），並列的人都拿並列中最好名次的分數；最後一名（若並列則全部）+最後一名分數。 */
+  function finalizeRps(s) {
+    const r = s.game.rps; if (!r || !r.ended) return;
+    const rp = rpsRoster(s.game), n = rp.length;
+    let batches = r.batches;
+    if (!batches) { batches = r.finishOrder.map(id => [id]); } // 舊資料
+    const ranks = {}, pts = {};
+    let ahead = 0; const groups = [];
+    batches.forEach(b => { const rank = ahead + 1; b.forEach(id => { ranks[id] = rank; }); groups.push({ rank, ids: b.slice() }); ahead += b.length; });
+    const lastRank = groups.length ? groups[groups.length - 1].rank : 0;
+    rp.forEach(id => { if (ranks[id] == null) return; pts[id] = (n > 1 && ranks[id] === lastRank) ? s.settings.lastPlacePts : rpsPointsFor(ranks[id], n, s.settings); });
+    r.ranks = ranks; r.pts = pts; r.lastGroup = groups.length ? groups[groups.length - 1].ids.slice() : [];
+  }
+  function rpsStandings(s) { // 依名次排序的列表（顯示用）
+    const r = s.game.rps; if (!r) return [];
+    const sc = computeScores(s); const rp = rpsRoster(s.game);
+    return rp.filter(id => r.finishOrder.includes(id)).map(id => ({ id, rank: sc[id].rpsRank, pts: sc[id].rps, tied: sc[id].rpsTied, cards: cardsLeft(r.hands[id]), forced: !!(r.forced && r.forced.order.includes(id)) }))
+      .sort((a, b) => (a.rank || 99) - (b.rank || 99) || r.finishOrder.indexOf(a.id) - r.finishOrder.indexOf(b.id));
   }
 
   /* ---------- 動作 ---------- */
@@ -302,16 +456,19 @@
     const g = s.game, roster = g.roster;
     if (phase === 'intro' && !g.intro) g.intro = { idx: 0 };
     if ((phase === 'rps' || phase === 'rpsResult') && !g.rps) {
-      g.rps = { hands: Object.fromEntries(roster.map(id => [id, { R: 1, S: 1, P: 1 }])), apps: Object.fromEntries(roster.map(id => [id, 0])), match: null, round: 0, finishOrder: [], log: [], ended: roster.length <= 1, forced: null };
-      if (roster.length === 1) g.rps.finishOrder = roster.slice();
+      const rp = roster.filter(id => !partOf(s).rpsOut.includes(id));
+      g.rps = { roster: rp, hands: Object.fromEntries(rp.map(id => [id, { R: 1, S: 1, P: 1 }])), apps: Object.fromEntries(rp.map(id => [id, 0])), match: null, round: 0, finishOrder: [], batches: [], ranks: null, pts: null, log: [], ended: rp.length <= 1, forced: null };
+      if (rp.length === 1) g.rps.finishOrder = rp.slice();
+      if (rp.length <= 1) finalizeRps(s);
     }
     if (phase === 'photo' && !g.photo) {
       const b = buildPhotoPlanFromSettings(s, roster);
-      g.photo = { plan: b ? b.plan : null, order: b ? b.order : [], cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
+      g.photo = { plan: b ? b.plan : null, order: b ? b.order : [], demos: b && b.demos ? b.demos : [], roster: roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
     }
     if (phase === 'gacha' && !g.gacha) {
-      const A = pick(roster);
-      g.gacha = { A, cur: A, round: 1, drawn: [], pending: null, exchanges: [], done: roster.length < 2 };
+      const gr = roster.filter(id => !partOf(s).giftOut.includes(id));
+      const A = gr.length ? pick(gr) : null;
+      g.gacha = { roster: gr, A, cur: A, round: 1, drawn: [], pending: null, exchanges: [], done: gr.length < 2 };
     }
     if ((phase === 'judge' || phase === 'awards' || phase === 'lineup') && !g.judge) {
       g.judge = { ratings: {}, seq: 0, spot: null, awards: s.settings.awardNames.map(() => ({ winner: null, revealed: false })), focus: -1 };
@@ -359,7 +516,7 @@
       case 'RPS_MATCH': {
         const r = g.rps; if (g.phase !== 'rps' || r.ended) return null;
         if (r.match && !r.match.revealed) return null;
-        const alive = g.roster.filter(id => !r.finishOrder.includes(id));
+        const alive = rpsRoster(g).filter(id => !r.finishOrder.includes(id));
         if (alive.length < 2) return null;
         const minA = Math.min(...alive.map(id => r.apps[id]));
         const low = shuffle(alive.filter(id => r.apps[id] === minA));
@@ -388,28 +545,35 @@
         if (ca === cb) { outcome = 'tie'; r.hands[m.a][ca]--; r.hands[m.b][cb]--; }
         else if (BEATS[ca] === cb) { outcome = 'a'; r.hands[m.a][ca]--; }
         else { outcome = 'b'; r.hands[m.b][cb]--; }
+        r.batches = r.batches || [];
         let cleared = [m.a, m.b].filter(id => cardsLeft(r.hands[id]) === 0);
-        const drawOrder = cleared.length === 2; if (drawOrder) cleared = shuffle(cleared);
-        const ranks = {};
-        cleared.forEach(id => { r.finishOrder.push(id); ranks[id] = r.finishOrder.length; });
-        const alive = g.roster.filter(id => !r.finishOrder.includes(id));
+        const drawOrder = false; // 同輪清空 → 同名次（不再抽籤）
+        if (cleared.length) r.batches.push(cleared.slice());
+        cleared.forEach(id => r.finishOrder.push(id));
+        const alive = rpsRoster(g).filter(id => !r.finishOrder.includes(id));
         let lastAuto = null;
-        if (alive.length === 1) { lastAuto = alive[0]; r.finishOrder.push(alive[0]); ranks[alive[0]] = r.finishOrder.length; }
+        if (alive.length === 1) { lastAuto = alive[0]; r.finishOrder.push(alive[0]); r.batches.push([alive[0]]); }
         if (alive.length <= 1) r.ended = true;
+        if (r.ended) finalizeRps(s);
+        const ranks = {}; rpsRoster(g).forEach(id => { if (r.ranks && r.ranks[id] != null) ranks[id] = r.ranks[id]; });
+        if (!r.ranks) { // 進行中：已清空的人先顯示目前名次
+          let ahead = 0; r.batches.forEach(b => { b.forEach(id => { ranks[id] = ahead + 1; }); ahead += b.length; });
+        }
         m.revealed = true; m.result = { outcome, cleared, drawOrder, ranks, lastAuto };
         r.log.push({ round: m.round, a: m.a, b: m.b, ca, cb, outcome, cleared, drawOrder });
         return s;
       }
-      case 'RPS_FORCE_END': { // 主持人「直接結算」：剩下的人依剩餘手牌少→多排名，同張數由系統抽籤（抽完固定）
+      case 'RPS_FORCE_END': { // 主持人「直接結算」：剩下的人依剩餘手牌少→多排名，同張數 → 同名次、同分
         const r = g.rps; if (g.phase !== 'rps' || r.ended) return null;
         if (r.match && !r.match.revealed) { r.apps[r.match.a]--; r.apps[r.match.b]--; r.round--; }
-        r.match = null;
-        const alive = g.roster.filter(id => !r.finishOrder.includes(id));
-        const draw = Object.fromEntries(alive.map(id => [id, rand()]));
-        const ordered = alive.slice().sort((x, y) => cardsLeft(r.hands[x]) - cardsLeft(r.hands[y]) || draw[x] - draw[y]);
+        r.match = null; r.batches = r.batches || [];
+        const alive = rpsRoster(g).filter(id => !r.finishOrder.includes(id));
+        const ordered = alive.slice().sort((x, y) => cardsLeft(r.hands[x]) - cardsLeft(r.hands[y]) || rpsRoster(g).indexOf(x) - rpsRoster(g).indexOf(y));
         const startRank = r.finishOrder.length + 1;
-        ordered.forEach(id => r.finishOrder.push(id));
+        let cur = null, curCards = null;
+        ordered.forEach(id => { const c = cardsLeft(r.hands[id]); if (cur && c === curCards) cur.push(id); else { cur = [id]; curCards = c; r.batches.push(cur); } r.finishOrder.push(id); });
         r.ended = true; r.forced = { startRank, order: ordered, cards: Object.fromEntries(ordered.map(id => [id, cardsLeft(r.hands[id])])) };
+        finalizeRps(s);
         return s;
       }
       case 'PHOTO_REPLAN': {
@@ -417,7 +581,7 @@
         if (g.photo.cur >= 0 || (g.photo.rounds && g.photo.rounds.length)) return null;
         const b = buildPhotoPlanFromSettings(s, g.roster);
         if (!b) return null;
-        g.photo = { plan: b.plan, order: b.order, cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
+        g.photo = { plan: b.plan, order: b.order, demos: b.demos || [], roster: g.roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
         s.ui.zoom = null; return s;
       }
       case 'PHOTO_NEXT': {
@@ -440,14 +604,15 @@
         const p = g.photo; if (g.phase !== 'photo' || p.cur < 0 || p.settled || !p.flipped.every(Boolean)) return null;
         const teller = p.order[p.cur], plan = p.plan[teller];
         const correct = Object.keys(p.guesses).filter(id => p.guesses[id]);
-        const awarded = correct.filter(id => photoEligible(s, id));
+        const demo = !!plan.demo;
+        const awarded = demo ? [] : correct.filter(id => photoEligible(s, id));
         p.settled = true;
-        p.rounds.push({ teller, answer: plan.answer, cards: plan.cards, correct, awarded, pts: st.photoPts });
+        p.rounds.push({ teller, answer: plan.answer, cards: plan.cards, correct, awarded, pts: st.photoPts, demo });
         return s;
       }
       case 'GACHA_SPIN': {
         const q = g.gacha; if (g.phase !== 'gacha' || q.done || q.pending) return null;
-        const pool = g.roster.filter(id => id !== q.A && id !== q.cur && !q.drawn.includes(id));
+        const pool = (q.roster || g.roster).filter(id => id !== q.A && id !== q.cur && !q.drawn.includes(id));
         const target = pool.length ? pick(pool) : q.A;
         q.pending = { target, round: q.round, at: nowFn(), skip: false, meme: false };
         s.ui.zoom = null; return s;
@@ -465,7 +630,7 @@
       }
       case 'JUDGE_CONFIRM': {
         if (!['judge', 'awards', 'lineup'].includes(g.phase)) return null;
-        const j = g.judge; if (!g.roster.includes(a.id) || TIER_INDEX[a.tier] == null) return null;
+        const j = g.judge; if (!g.roster.includes(a.id) || !inGift(s, a.id) || TIER_INDEX[a.tier] == null) return null;
         const cur = j.ratings[a.id];
         if (cur && cur.tier === a.tier) return null; // 同等級重複確認 → 不重複加分也不改順序
         j.seq++; j.ratings[a.id] = { tier: a.tier, seq: j.seq, edited: !!cur }; j.spot = a.id;
@@ -474,7 +639,7 @@
       case 'JUDGE_SPOT': { const j = g.judge; if (!j || j.spot === a.id) return null; j.spot = a.id; return s; }
       case 'AWARD_SET': {
         const j = g.judge; if (!j || a.i < 0 || a.i >= j.awards.length) return null;
-        const w = a.id || null; if (w && !g.roster.includes(w)) return null; if (j.awards[a.i].winner === w) return null;
+        const w = a.id || null; if (w && (!g.roster.includes(w) || !inGift(s, w))) return null; if (j.awards[a.i].winner === w) return null;
         j.awards[a.i].winner = w; if (!w) j.awards[a.i].revealed = false; return s;
       }
       case 'AWARD_REVEAL': {
@@ -512,6 +677,10 @@
   function photoEligible(s, id) {
     const p = s.game.photo; if (!p || p.cur < 0) return false;
     const teller = p.order[p.cur]; if (id === teller || !s.game.roster.includes(id)) return false;
+    if (p.plan[teller].demo) return false; // 主持人示範輪不計分
+    if (partOf(s).photoHost.includes(id)) return false; // 主持人不參與猜分
+    const parts = p.roster || s.game.roster.filter(x => !partOf(s).photoHost.includes(x));
+    if (!parts.includes(id)) return false;
     if (!s.settings.decoyCanScore && p.plan[teller].cards.some(c => c.owner === id)) return false;
     return true;
   }
@@ -533,6 +702,6 @@
   }
 
   const api = { TIERS, TIER_INDEX, DEFAULT_AWARDS, CARDS, PHASES, PHASE_NAME, START_COLORS, setRandom, setNow, mulberry32, shuffle, clone, defaultSettings, demoPlayers, demoState, emptyGame,
-    nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
+    nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, partOf, baseRoster, segRoster, inGift, rpsRoster, rpsStandings, demoRow, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

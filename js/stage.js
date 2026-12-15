@@ -8,6 +8,9 @@
   function imgTag(ref, alt) { return ref ? `<img data-ref="${esc(ref)}" alt="${esc(alt || '')}">` : `<div class="noimg">${esc(alt || '未匯入')}</div>`; }
   function avBox(s, id, extra) { const p = Core.playerOf(s, id) || {}; return `<div class="av-box ${extra || ''}">${p.avatar ? imgTag(p.avatar, p.name) : `<div class="noimg">${esc((p.name || '?').slice(-2))}</div>`}</div>`; }
   const nm = (s, id) => esc(Core.nameOf(s, id));
+  // 大螢幕只顯示剩餘手牌張數（不透露用過哪些牌型）；主持畫面仍用 handHtml 顯示完整手牌
+  const leftHtml = h => { const n = Core.cardsLeft(h || {}); return `<div class="left-count ${n === 0 ? 'zero' : ''}">剩 <b>${n}</b> 張</div>`; };
+  const rpsRankOf = (r, id) => { if (r.ranks && r.ranks[id] != null) return r.ranks[id]; let ahead = 0; for (const b of (r.batches || [])) { if (b.includes(id)) return ahead + 1; ahead += b.length; } const i = r.finishOrder.indexOf(id); return i < 0 ? null : i + 1; };
   const handHtml = h => `<div class="hand">${['R', 'S', 'P'].map(c => `<span class="${h && h[c] > 0 ? '' : 'used'}">${Core.CARDS[c].icon}</span>`).join('')}</div>`;
   const tierOf = k => Core.TIERS[Core.TIER_INDEX[k]];
   const stamp = (k, cls) => { const t = tierOf(k); return t ? `<span class="stamp ${cls || ''}" style="color:${t.color}">${esc(t.name)}</span>` : ''; };
@@ -30,11 +33,13 @@
           <div class="wall ${g.roster.length <= 8 ? 'n-few' : ''}">${g.roster.map((id, i) => `<div class="pcard" style="animation-delay:${i * 0.08}s">${avBox(s, id)}<div class="nm">${nm(s, id)}</div></div>`).join('')}</div>` };
       case 'rps': return rpsScene(s);
       case 'rpsResult': {
-        const sc = Core.computeScores(s), n = g.roster.length;
-        const rows = g.rps.finishOrder.map((id, i) => `<div class="rank-row ${i === n - 1 && n > 1 ? 'lastp' : ''}" style="animation-delay:${i * .06}s"><div class="no">${i + 1}</div>${avBox(s, id)}<div class="nm">${nm(s, id)}${i === n - 1 && n > 1 ? ' <span class="small" style="color:#ff9a9a">最後一名</span>' : ''}</div><div class="pts">+${sc[id].rps}</div></div>`);
+        const list = Core.rpsStandings(s), n = list.length;
+        const lastIds = (g.rps.lastGroup || []);
+        const rows = list.map((o, i) => `<div class="rank-row ${lastIds.includes(o.id) && n > 1 ? 'lastp' : ''}" style="animation-delay:${i * .06}s"><div class="no">${o.rank}</div>${avBox(s, o.id)}<div class="nm">${nm(s, o.id)}${o.tied ? ' <span class="small" style="color:#ffe08a">並列</span>' : ''}${lastIds.includes(o.id) && n > 1 ? ' <span class="small" style="color:#ff9a9a">最後一名</span>' : ''}</div><div class="pts">+${o.pts}</div></div>`);
         const half = Math.ceil(rows.length / 2);
         const ordered = []; for (let i = 0; i < half; i++) { ordered.push(rows[i]); if (rows[i + half]) ordered.push(rows[i + half]); }
-        return { key: 'rpsResult', html: `<div class="hdr">剪刀石頭布消牌戰</div><h1 class="big gold">消牌戰結算</h1><div class="rank-grid">${ordered.join('')}</div>` };
+        const skipped = g.roster.filter(id => !Core.rpsRoster(g).includes(id));
+        return { key: 'rpsResult', html: `<div class="hdr">剪刀石頭布消牌戰</div><h1 class="big gold">消牌戰結算</h1><div class="rank-grid">${ordered.join('')}</div><div class="rank-rule">名次規則：先清空手牌的人排名在前；同一輪一起清空＝同名次。直接結算時，剩下的人剩餘手牌少的在前，張數相同＝同名次。並列採 1、2、2、4，並列者同分。${skipped.length ? `　不參加：${skipped.map(id => nm(s, id)).join('、')}` : ''}</div>` };
       }
       case 'photo': return photoScene(s);
       case 'gacha': return gachaScene(s, now);
@@ -54,11 +59,11 @@
 
   function rpsScene(s) {
     const g = s.game, r = g.rps, m = r.match;
-    const mini = `<div class="mini-board">${g.roster.map(id => { const rank = r.finishOrder.indexOf(id); return `<div class="m ${rank >= 0 ? 'done' : ''}">${avBox(s, id)}<b>${nm(s, id)}</b>${rank >= 0 ? `<span class="rank-badge">第${rank + 1}名</span>` : handHtml(r.hands[id])}</div>`; }).join('')}</div>`;
+    const mini = `<div class="mini-board">${Core.rpsRoster(g).map(id => { const rank = r.finishOrder.indexOf(id); return `<div class="m ${rank >= 0 ? 'done' : ''}">${avBox(s, id)}<b>${nm(s, id)}</b>${rank >= 0 ? `<span class="rank-badge">第${rpsRankOf(r, id)}名</span>` : leftHtml(r.hands[id])}</div>`; }).join('')}</div>`;
     if (!m) {
-      const board = `<div class="board big">${g.roster.map(id => { const rank = r.finishOrder.indexOf(id); return `<div class="cell ${rank >= 0 ? 'done' : ''}">${avBox(s, id)}<div><div class="nm">${nm(s, id)}</div>${rank >= 0 ? `<div class="rank-badge">第 ${rank + 1} 名</div>` : handHtml(r.hands[id])}</div></div>`; }).join('')}</div>`;
+      const board = `<div class="board big">${Core.rpsRoster(g).map(id => { const rank = r.finishOrder.indexOf(id); return `<div class="cell ${rank >= 0 ? 'done' : ''}">${avBox(s, id)}<div><div class="nm">${nm(s, id)}</div>${rank >= 0 ? `<div class="rank-badge">第 ${rpsRankOf(r, id)} 名</div>` : leftHtml(r.hands[id])}</div></div>`; }).join('')}</div>`;
       let extra = '';
-      if (r.forced) extra = `<div class="banner">主持人直接結算：剩下的人依剩餘手牌由少到多排名</div>`;
+      if (r.forced) extra = `<div class="banner">主持人直接結算：剩下的人依剩餘手牌由少到多排名，張數相同同名次</div>`;
       return { key: 'rps-board-' + r.finishOrder.length + (r.ended ? 'e' : ''), html: `<div class="hdr">剪刀石頭布消牌戰</div><h1 class="big gold" style="margin-bottom:calc(var(--u)*2)">${r.ended ? '消牌戰結束！' : '每人三張牌：✊ ✌️ ✋　先清空手牌的人先拿名次'}</h1>${board}${extra}` };
     }
     const res = m.result;
@@ -68,12 +73,12 @@
         const c = m.picks[k]; const tag = res.outcome === 'tie' ? '<span class="res-tag res-tie">平手・消耗</span>' : res.outcome === k ? '<span class="res-tag res-win">勝・消耗這張</span>' : '<span class="res-tag res-lose">敗・收回</span>';
         under = `<div class="thrown">${Core.CARDS[c].icon}</div>${tag}`;
       } else under = `<div class="thrown" style="opacity:.25">❔</div>`;
-      return `<div class="fighter ${cls}">${avBox(s, id)}<div class="nm">${nm(s, id)}</div>${handHtml(r.hands[id])}${under}</div>`;
+      return `<div class="fighter ${cls}">${avBox(s, id)}<div class="nm">${nm(s, id)}</div>${leftHtml(r.hands[id])}${under}</div>`;
     };
     let banner = '';
     if (m.revealed) {
       const parts = [];
-      if (res.drawOrder) parts.push(`兩人同輪清空！系統抽籤：${nm(s, res.cleared[0])} 第 ${res.ranks[res.cleared[0]]} 名、${nm(s, res.cleared[1])} 第 ${res.ranks[res.cleared[1]]} 名`);
+      if (res.cleared.length === 2) parts.push(`🎉 ${nm(s, res.cleared[0])}、${nm(s, res.cleared[1])} 同輪清空手牌！並列第 ${res.ranks[res.cleared[0]]} 名`);
       else res.cleared.forEach(id => parts.push(`🎉 ${nm(s, id)} 清空手牌！第 ${res.ranks[id]} 名`));
       if (res.lastAuto) parts.push(`剩最後一位：${nm(s, res.lastAuto)} → 最後一名 +${s.settings.lastPlacePts} 分`);
       banner = parts.map(t => `<div class="banner">${t}</div>`).join('');
@@ -85,7 +90,7 @@
     const g = s.game, p = g.photo;
     if (!p.plan) return { key: 'photo-x', html: `<h1 class="big gold">照片故事</h1><div class="sub">出席人數不足 3 位，無法進行</div>` };
     if (p.cur < 0) return { key: 'photo-intro', html: `<div class="hdr">照片故事</div><h1 class="mega gold">三張照片，只有一張是本人拍的</h1><div class="sub">上台的人要把三張都講得像自己拍的，大家來猜哪張才是真的！</div>` };
-    const teller = p.order[p.cur], plan = p.plan[teller]; const round = p.settled ? p.rounds[p.rounds.length - 1] : null;
+    const teller = p.order[p.cur], plan = p.plan[teller]; const demo = !!plan.demo; const round = p.settled ? p.rounds[p.rounds.length - 1] : null;
     const cards = plan.cards.map((c, i) => {
       const pl = Core.playerOf(s, c.owner) || {}; const ref = (pl.photos || [])[c.slot];
       const cls = ['pcard3', p.flipped[i] ? 'flipped zoomable' : '', round ? (i === plan.answer ? 'answer' : 'dim') : ''].join(' ');
@@ -94,12 +99,13 @@
     }).join('');
     let win = '';
     if (round) win = `<div class="winners">正確答案是 <b class="gold">${'ABC'[plan.answer]}</b>！${round.awarded.length ? `猜對 +${round.pts}：${round.awarded.map(id => nm(s, id)).join('、')}` : '這輪沒有人猜對'}</div>`;
-    else if (p.flipped.every(Boolean)) win = `<div class="winners" style="color:var(--gold)">三張都講完了！大家猜：哪一張才是 ${nm(s, teller)} 拍的？</div>`;
-    return { key: `photo-${p.cur}-${p.flipped.join('')}-${p.settled}`, html: `<div class="count-tag">說故事 ${p.cur + 1} / ${p.order.length}</div><div class="teller">${avBox(s, teller)}<div class="nm gold">${nm(s, teller)}</div></div><div class="cards3">${cards}</div>${win}` };
+    else if (p.flipped.every(Boolean)) win = `<div class="winners" style="color:var(--gold)">三張都講完了！大家猜：哪一張才是 ${nm(s, teller)} 拍的？${demo ? '（示範輪，不計分）' : ''}</div>`;
+    if (round && demo) win = `<div class="winners">🎤 示範輪結束！正確答案是 <b class="gold">${'ABC'[plan.answer]}</b>（示範輪不計分）</div>`;
+    return { key: `photo-${p.cur}-${p.flipped.join('')}-${p.settled}`, html: `<div class="count-tag">${demo ? '🎤 主持人示範輪（不計分）' : `說故事 ${p.cur + 1 - (p.demos || []).length} / ${p.order.length - (p.demos || []).length}`}</div><div class="teller">${avBox(s, teller)}<div class="nm gold">${nm(s, teller)}</div></div><div class="cards3">${cards}</div>${win}` };
   }
 
   function gachaScene(s, now) {
-    const g = s.game, q = g.gacha, n = g.roster.length;
+    const g = s.game, q = g.gacha, n = (q.roster || g.roster).length;
     const chain = q.exchanges.length ? `<div class="chain">交換紀錄：${q.exchanges.map(e => `<span>第${e.round}輪 <b>${nm(s, e.giver)}</b>→<b>${nm(s, e.receiver)}</b></span>`).join('　')}</div>` : '';
     const balls = Array.from({ length: 14 }, (_, i) => `<div class="ball" style="--c:${BALL_COLORS[i % BALL_COLORS.length]};left:${(i * 23 + 5) % 80}%;top:${30 + ((i * 37) % 55)}%;animation-delay:${-(i * .07)}s"></div>`).join('');
     const pend = q.pending;
@@ -122,7 +128,7 @@
 
   function judgeScene(s) {
     const g = s.game, j = g.judge;
-    const grid = `<div class="jgrid">${g.roster.map(id => { const r = j.ratings[id]; return `<div class="cell ${j.spot === id ? 'on' : ''}">${avBox(s, id)}<div><div class="nm">${nm(s, id)}</div>${r ? stamp(r.tier, 'sm') : '<div class="wait">評審中…</div>'}</div></div>`; }).join('')}</div>`;
+    const grid = `<div class="jgrid">${g.roster.filter(id => Core.inGift(s, id)).map(id => { const r = j.ratings[id]; return `<div class="cell ${j.spot === id ? 'on' : ''}">${avBox(s, id)}<div><div class="nm">${nm(s, id)}</div>${r ? stamp(r.tier, 'sm') : '<div class="wait">評審中…</div>'}</div></div>`; }).join('')}</div>`;
     const sp = j.spot && j.ratings[j.spot] ? j.spot : null;
     const spot = sp ? `<div class="spot-card">${avBox(s, sp)}<div class="nm">${nm(s, sp)}</div>${stamp(j.ratings[sp].tier, 'big')}</div>` : `<div class="spot-card"><h1 class="big gold">裁判評級</h1><div class="sub">夯・頂級・人上人・NPC・拉完了</div></div>`;
     return { key: `judge-${sp}-${sp ? j.ratings[sp].seq : ''}-${Object.keys(j.ratings).length}`, html: `<div class="hdr">裁判評級</div><div class="judge-wrap">${spot}${grid}</div>` };
@@ -184,11 +190,41 @@
     return '';
   }
 
+  /* ---- 評級特效（兩個視窗都會顯示） ---- */
+  function tierFx(tier) {
+    const layer = document.querySelector('.stage .fx-layer'); if (!layer) return;
+    layer.innerHTML = '';
+    const add = (cls, html, style) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html || ''; if (style) d.style.cssText = style; layer.appendChild(d); return d; };
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    if (tier === 'hot' || tier === 'top') {
+      const bursts = tier === 'hot' ? 7 : 4, sparks = tier === 'hot' ? 26 : 16;
+      add('fx-flash' + (tier === 'top' ? ' soft' : ''));
+      for (let b = 0; b < bursts; b++) {
+        const cx = rnd(15, 85), cy = rnd(12, 55), hue = Math.floor(rnd(0, 360)), delay = b * (tier === 'hot' ? 0.28 : 0.35);
+        for (let i = 0; i < sparks; i++) {
+          const ang = (i / sparks) * Math.PI * 2, dist = rnd(tier === 'hot' ? 14 : 10, tier === 'hot' ? 26 : 18);
+          add('fx-spark', '', `left:${cx}%;top:${cy}%;--dx:${Math.cos(ang) * dist}vw;--dy:${Math.sin(ang) * dist}vw;background:hsl(${hue + rnd(-30, 30)},100%,65%);animation-delay:${delay}s`);
+        }
+      }
+      if (tier === 'hot') { for (let i = 0; i < 18; i++) add('fx-flame', '🔥', `left:${rnd(2, 96)}%;animation-delay:${rnd(0, 1.2)}s;font-size:${rnd(3, 7)}vh`); add('fx-word hot', '夯！'); }
+      else add('fx-word top', '頂級！');
+    } else if (tier === 'elite') {
+      for (let i = 0; i < 22; i++) add('fx-twinkle', '✦', `left:${rnd(5, 95)}%;top:${rnd(8, 80)}%;animation-delay:${rnd(0, .8)}s;font-size:${rnd(2, 4.5)}vh;color:${i % 2 ? '#b78cff' : '#ffe08a'}`);
+      add('fx-word elite', '人上人');
+    } else if (tier === 'npc') {
+      add('fx-word npc', 'NPC…');
+    } else if (tier === 'trash') {
+      for (let i = 0; i < 34; i++) add('fx-poop', '💩', `left:${rnd(0, 97)}%;animation-delay:${rnd(0, 1.4)}s;font-size:${rnd(4, 9)}vh;--rot:${rnd(-360, 360)}deg`);
+      add('fx-word trash', '拉完了…');
+    }
+    clearTimeout(layer._t); layer._t = setTimeout(() => { layer.innerHTML = ''; }, 4200);
+  }
+
   /* ---- Stage 物件 ---- */
   function create(root, opts) {
     opts = opts || {};
     root.classList.add('stage');
-    root.innerHTML = `<canvas class="snow"></canvas><div class="lights">${'<i></i>'.repeat(22)}</div><div class="scene"></div><video class="stage-video hidden" playsinline preload="auto"></video><div class="overlay hidden"></div><div class="zoom-ov hidden" data-click="zoom-close"><button type="button" class="zoom-x" data-click="zoom-close" aria-label="關閉放大">×</button><div class="zoom-letter"></div><img alt=""><div class="zoom-hint">再點一下或按 Esc 關閉</div></div><audio class="bgm" preload="auto"></audio>`;
+    root.innerHTML = `<canvas class="snow"></canvas><div class="lights">${'<i></i>'.repeat(22)}</div><div class="scene"></div><video class="stage-video hidden" playsinline preload="auto"></video><div class="overlay hidden"></div><div class="fx-layer"></div><div class="zoom-ov hidden" data-click="zoom-close"><button type="button" class="zoom-x" data-click="zoom-close" aria-label="關閉放大">×</button><div class="zoom-letter"></div><img alt=""><div class="zoom-hint">再點一下或按 Esc 關閉</div></div><audio class="bgm" preload="auto"></audio>`;
     snow(root.querySelector('.snow'));
     const sceneEl = root.querySelector('.scene'), video = root.querySelector('video'), overlay = root.querySelector('.overlay'), bgm = root.querySelector('audio'), zoomEl = root.querySelector('.zoom-ov');
     let lastKey = null, lastHtml = null, timer = null, state = null, lastSfx = null, firstRender = true;
@@ -233,7 +269,15 @@
         st.syncMedia();
         // 音效
         const k = sfxKey(s);
-        if (k !== lastSfx) { if (!firstRender && k && st.isPlayer() && !opts.mute) { const f = k.split(':')[0]; SFX[f] && SFX[f](); if (f === 'spin') setTimeout(() => SFX.open(), 2700); } lastSfx = k; }
+        if (k !== lastSfx) {
+          if (!firstRender && k) {
+            const f = k.split(':')[0], g2 = s.game;
+            if (f === 'stamp' && g2.judge && g2.judge.spot && g2.judge.ratings[g2.judge.spot]) { const tier = g2.judge.ratings[g2.judge.spot].tier; tierFx(tier); if (st.isPlayer() && !opts.mute && window.Sounds) Sounds.play('tier', tier, s.settings); }
+            else if (f === 'fanfare' && k.startsWith('fanfare:a')) { if (st.isPlayer() && !opts.mute && window.Sounds) Sounds.play('award', String(g2.judge.focus), s.settings); else if (st.isPlayer() && !opts.mute) SFX.fanfare(); }
+            else if (st.isPlayer() && !opts.mute) { SFX[f] && SFX[f](); if (f === 'spin') setTimeout(() => SFX.open(), 2700); }
+          }
+          lastSfx = k;
+        }
         firstRender = false;
       },
       async syncMedia() {

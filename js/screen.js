@@ -23,4 +23,11 @@
     if (e.key === 'f' || e.key === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { }); }
   });
   window.__stage = stage;
+  // 聲音啟用提示：若瀏覽器仍擋住聲音（例如重新整理後），顯示提示，點一下即可啟用
+  const hint = document.createElement('div'); hint.className = 'sound-hint hidden'; hint.textContent = '🔇 點一下畫面啟用聲音';
+  document.body.appendChild(hint);
+  const upd = () => { const locked = window.Sounds && !Sounds.ready() && !cover.isConnected; hint.classList.toggle('hidden', !locked); };
+  hint.addEventListener('click', () => { Sounds.unlock(); setTimeout(upd, 200); });
+  document.addEventListener('pointerdown', () => setTimeout(upd, 250), true);
+  setInterval(upd, 1500);
 })();

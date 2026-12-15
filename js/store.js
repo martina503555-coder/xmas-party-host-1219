@@ -20,7 +20,7 @@
   }
 
   function loadState() {
-    try { const s = JSON.parse(localStorage.getItem(K_STATE)); if (s && s.v === 1 && s.players && s.game) { s.settings = Object.assign(Core.defaultSettings(), s.settings || {}); s.ui = Object.assign({ scoreboard: false, skip: 0, zoom: null }, s.ui || {}); return s; } } catch (e) { }
+    try { const s = JSON.parse(localStorage.getItem(K_STATE)); if (s && s.v === 1 && s.players && s.game) { s.settings = Object.assign(Core.defaultSettings(), s.settings || {}); const d0 = Core.defaultSettings(); s.settings.part = Object.assign({}, d0.part, s.settings.part || {}); s.settings.sounds = Object.assign({}, d0.sounds, s.settings.sounds || {}); s.settings.sounds.tier = s.settings.sounds.tier || {}; s.settings.sounds.award = s.settings.sounds.award || {}; s.settings.demoAssign = s.settings.demoAssign || {}; s.ui = Object.assign({ scoreboard: false, skip: 0, zoom: null }, s.ui || {}); return s; } } catch (e) { }
     return null;
   }
   function loadUndo() { try { return JSON.parse(localStorage.getItem(K_UNDO)) || []; } catch (e) { return []; } }

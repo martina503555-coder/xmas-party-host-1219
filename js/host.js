@@ -26,7 +26,7 @@
       if (!confirm('還有未安排的照片位置。按「確定」會自動補齊其餘位置後進入照片故事。')) return false;
       const r = Core.autoFillPhotoAssign(s);
       if (!r.ok) { alert((r.issues || []).filter(i => i.level === 'error').map(i => i.text).join('\n') || '無法自動補齊，請先修正衝突。'); local.settingsTab = 'photo'; renderSettings(); return false; }
-      st.photoAssign = r.assign;
+      st.photoAssign = r.assign; if (r.demo) st.demoAssign = r.demo;
       if (st.photoOrderMode === 'manual') st.photoOrder = r.order;
       save();
     }
@@ -74,8 +74,8 @@
       ${SINGLE ? '' : `<button class="btn" data-cmd="openScreen">🖥️ 開啟大螢幕視窗</button><span class="pill ${alive ? 'ok' : 'bad'}">${alive ? '大螢幕已連線・聲音從大螢幕出' : '大螢幕未開啟・聲音從這裡出'}</span>`}
       <button class="btn ${s.ui.scoreboard ? 'on' : ''}" data-a="UI_SCOREBOARD" ${g.started ? '' : 'disabled'}>📊 計分板${s.ui.scoreboard ? '（顯示中）' : ''}</button>
       <button class="btn" data-cmd="undo" ${ctx.undo.length ? '' : 'disabled'}>${undoLabel}</button>
-      <button class="btn" data-cmd="settings">⚙️ 活動設定</button>
-      ${g.started ? `<select data-cmd="jump" title="緊急跳到某個階段"><option value="">跳到階段…</option>${Core.PHASES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>` : ''}
+      <button class="btn" data-cmd="settings">⚙️ 活動設定</button><a class="btn" href="sounds.html" target="_blank" title="上傳評級音效與頒獎音樂">🔊 音效與音樂</a>
+      ${g.started ? `<button type="button" class="btn" data-cmd="jumpToggle" aria-haspopup="menu" aria-expanded="false" title="緊急跳到某個階段">跳到階段… ▾</button>` : ''}
       <div style="flex-basis:100%;height:0"></div>${steps}`;
   }
 
@@ -91,7 +91,7 @@
       return `<h2>準備開場</h2><p class="hint">先到「⚙️ 活動設定」確認名單、出場順序、出席勾選和素材；${SINGLE ? '' : '再按上方「🖥️ 開啟大螢幕視窗」，把新視窗拖到投影幕上並點一下進入全螢幕。'}</p>
         <div class="panel"><b>今天出席 ${present.length} 位</b>（出場順序）：<div class="grid-pl" style="margin-top:8px">${present.map(p => hp(s, p.id)).join('')}</div></div>
         <div class="warnbox">${w.map(x => `<div class="${x.level}">${x.level === 'error' ? '⛔' : x.level === 'warn' ? '⚠️' : 'ℹ️'} ${esc(x.text)}</div>`).join('') || '<div class="info">✅ 設定都齊了</div>'}</div>
-        <div class="row" style="margin-top:14px"><button class="btn primary big" data-cmd="start">🎬 開始活動</button><button class="btn" data-cmd="settings">⚙️ 活動設定</button></div>`;
+        <div class="row" style="margin-top:14px"><button class="btn primary big" data-cmd="start">🎬 開始活動</button><button class="btn" data-cmd="settings">⚙️ 活動設定</button><a class="btn" href="sounds.html" target="_blank" title="上傳評級音效與頒獎音樂">🔊 音效與音樂</a></div>`;
     }
     switch (g.phase) {
       case 'title': return `<h2>開場</h2><p class="hint">大螢幕正顯示活動標題。準備好就播放聖誕開場影片。</p><div class="row">${B('▶ 播放開場影片', { type: 'GOTO', phase: 'video', autoplay: true }, 'primary big')}${go('intro', '跳過影片，直接角色登場', 'btn')}</div>`;
@@ -113,7 +113,8 @@
       case 'rps': return rpsCtrl(s);
       case 'rpsResult': {
         const sc = Core.computeScores(s);
-        return `<h2>消牌戰結算</h2><table class="t"><tr><th>名次</th><th>角色</th><th>得分</th></tr>${g.rps.finishOrder.map((id, i) => `<tr><td class="num">${i + 1}</td><td>${esc(Core.nameOf(s, id))}</td><td class="num">+${sc[id].rps}</td></tr>`).join('')}</table>
+        const skippedR = g.roster.filter(id => !Core.rpsRoster(g).includes(id));
+        return `<h2>消牌戰結算</h2><p class="hint">名次規則：先清空手牌的人排名在前；同一輪一起清空＝同名次。直接結算時，剩下的人剩餘手牌少的在前，張數相同＝同名次。並列採 1、2、2、4，並列的人拿並列中最好名次的分數。${skippedR.length ? `<br>不參加消牌戰：${skippedR.map(id => esc(Core.nameOf(s, id))).join('、')}` : ''}</p><table class="t"><tr><th>名次</th><th>角色</th><th>得分</th></tr>${Core.rpsStandings(s).map(o => `<tr><td class="num">${o.rank}${o.tied ? ' <span class="hint">並列</span>' : ''}</td><td>${esc(Core.nameOf(s, o.id))}</td><td class="num">+${o.pts}</td></tr>`).join('')}</table>
           <div class="row" style="margin-top:14px">${go('photo', '📸 進入照片故事 →')}</div>`;
       }
       case 'photo': return photoCtrl(s);
@@ -129,8 +130,12 @@
 
   function rpsCtrl(s) {
     const g = s.game, r = g.rps, m = r.match; let h = `<h2>剪刀石頭布消牌戰</h2>`;
-    const alive = g.roster.filter(id => !r.finishOrder.includes(id));
-    h += `<p class="hint">已清空 ${r.finishOrder.length} / ${g.roster.length} 人・已對戰 ${r.round} 場。贏家消耗出的牌、輸家收回、平手兩人都消耗。</p>`;
+    const rp = Core.rpsRoster(g);
+    const alive = rp.filter(id => !r.finishOrder.includes(id));
+    const skippedR = g.roster.filter(id => !rp.includes(id));
+    if (skippedR.length) h += `<p class="hint">不參加消牌戰：${skippedR.map(id => esc(Core.nameOf(s, id))).join('、')}</p>`;
+    if (rp.length < 2) h += `<div class="panel">參加消牌戰的人不足 2 位，無法對戰。可直接前往下一階段，或到「活動設定 → 參加設定」調整。</div>`;
+    h += `<p class="hint">已清空 ${r.finishOrder.length} / ${rp.length} 人・已對戰 ${r.round} 場。贏家消耗出的牌、輸家收回、平手兩人都消耗。</p>`;
     if (r.ended) h += `<div class="panel"><b>消牌戰結束！</b>${r.forced ? `（主持人直接結算：第 ${r.forced.startRank} 名之後依剩餘手牌排名）` : ''}</div><div class="row">${go('rpsResult', '🏅 查看消牌戰結算 →')}</div>`;
     else if (!m || m.revealed) {
       if (m && m.revealed) h += `<div class="panel">第 ${m.round} 場結果：${resultText(s, m)}</div>`;
@@ -140,14 +145,14 @@
       h += `<h3>第 ${m.round} 場：登記雙方出的牌（大螢幕先不顯示）</h3><div class="row" style="align-items:stretch">${side('a')}${side('b')}</div>
         <div class="row">${B('📣 公布結果', { type: 'RPS_REVEAL' }, 'primary big', m.picks.a && m.picks.b ? '' : 'disabled')}${B('取消這場（抽錯時）', { type: 'RPS_CANCEL' }, 'sm')}</div>`;
     }
-    h += `<h3>手牌狀況</h3><table class="t"><tr><th>角色</th><th>剩餘手牌</th><th class="num">上場</th><th class="num">名次</th></tr>${g.roster.map(id => { const rk = r.finishOrder.indexOf(id); return `<tr><td>${esc(Core.nameOf(s, id))}</td><td style="font-size:18px">${['R', 'S', 'P'].map(c => `<span style="opacity:${r.hands[id][c] ? 1 : .15}">${Core.CARDS[c].icon}</span>`).join(' ')}</td><td class="num">${r.apps[id]}</td><td class="num">${rk >= 0 ? rk + 1 : ''}</td></tr>`; }).join('')}</table>`;
-    if (!r.ended) h += `<div class="big-red-zone"><b style="color:#ff9a9a">⏱ 時間不夠？</b><div class="hint">直接結算：剩下的 ${alive.length} 人依「剩餘手牌少 → 多」排名，張數一樣由系統抽籤（抽完固定），最後一名照樣 +${s.settings.lastPlacePts} 分。可以用「撤銷上一筆」還原。</div><button class="btn red big" data-cmd="forceEnd">⏹ 直接結算消牌戰</button></div>`;
+    h += `<h3>手牌狀況</h3><table class="t"><tr><th>角色</th><th>剩餘手牌</th><th class="num">上場</th><th class="num">名次</th></tr>${rp.map(id => { const rk = r.finishOrder.indexOf(id); const rank = rk < 0 ? '' : (r.ranks && r.ranks[id] != null ? r.ranks[id] : (() => { let a = 0; for (const b of (r.batches || [])) { if (b.includes(id)) return a + 1; a += b.length; } return rk + 1; })()); return `<tr><td>${esc(Core.nameOf(s, id))}</td><td style="font-size:18px">${['R', 'S', 'P'].map(c => `<span style="opacity:${r.hands[id][c] ? 1 : .15}">${Core.CARDS[c].icon}</span>`).join(' ')} <span class="hint">剩 ${Core.cardsLeft(r.hands[id])} 張</span></td><td class="num">${r.apps[id]}</td><td class="num">${rank}</td></tr>`; }).join('')}</table>`;
+    if (!r.ended) h += `<div class="big-red-zone"><b style="color:#ff9a9a">⏱ 時間不夠？</b><div class="hint">直接結算：剩下的 ${alive.length} 人依「剩餘手牌少 → 多」排名，張數一樣同名次、同分，最後一名照樣 +${s.settings.lastPlacePts} 分。可以用「撤銷上一筆」還原。</div><button class="btn red big" data-cmd="forceEnd">⏹ 直接結算消牌戰</button></div>`;
     return h;
   }
   function resultText(s, m) {
     const res = m.result, n = id => esc(Core.nameOf(s, id));
     let t = `${n(m.a)} ${Core.CARDS[m.picks.a].icon} vs ${Core.CARDS[m.picks.b].icon} ${n(m.b)} → ${res.outcome === 'tie' ? '平手，兩人各消耗一張' : (res.outcome === 'a' ? n(m.a) : n(m.b)) + ' 勝'}`;
-    if (res.drawOrder) t += `<br>兩人同輪清空，系統抽籤：${n(res.cleared[0])} 第 ${res.ranks[res.cleared[0]]} 名、${n(res.cleared[1])} 第 ${res.ranks[res.cleared[1]]} 名`;
+    if (res.cleared.length === 2) t += `<br>🎉 兩人同輪清空，並列第 ${res.ranks[res.cleared[0]]} 名`;
     else res.cleared.forEach(id => { t += `<br>🎉 ${n(id)} 清空手牌，第 ${res.ranks[id]} 名`; });
     if (res.lastAuto) t += `<br>剩最後一位 ${n(res.lastAuto)} → 最後一名`;
     return t;
@@ -162,23 +167,26 @@
     h += `<p class="hint">已完成 ${doneN} / ${N} 位（${modeTxt}${orderTxt}）。每人 1 張本人照 + 2 張分別來自兩位不同玩家，整場每張照片只出現一次。翻開的照片點一下可在大螢幕放大。</p>`;
     if (p.cur < 0) h += `<div class="row"><button class="btn" data-cmd="openPhotoTab">📋 查看／修改照片安排</button>${s.settings.photoMode === 'manual' ? B('重新套用安排', { type: 'PHOTO_REPLAN' }, 'sm') : ''}</div>`;
     if (p.cur < 0 || p.settled) {
-      if (p.cur >= 0) { const r = p.rounds[p.rounds.length - 1]; h += `<div class="panel">上一輪：${esc(Core.nameOf(s, r.teller))}，答案 ${'ABC'[r.answer]}。猜對 +${r.pts}：${r.awarded.map(id => esc(Core.nameOf(s, id))).join('、') || '（無）'}</div>`; }
+      if (p.cur >= 0) { const r = p.rounds[p.rounds.length - 1]; h += `<div class="panel">上一輪：${esc(Core.nameOf(s, r.teller))}，答案 ${'ABC'[r.answer]}。${r.demo ? '🎤 示範輪，不計分。' : `猜對 +${r.pts}：${r.awarded.map(id => esc(Core.nameOf(s, id))).join('、') || '（無）'}`}</div>`; }
       h += `<div class="row">${doneN < N ? B('🎲 抽一位說故事', { type: 'PHOTO_NEXT' }, 'primary big') : go('gacha', '🎰 全員輪完：進入扭蛋交換禮物 →')}<button class="btn" data-a="UI_SCOREBOARD">📊 ${s.ui.scoreboard ? '關閉' : '開啟'}計分板</button></div>`;
       return h;
     }
     const teller = p.order[p.cur], plan = p.plan[teller]; const decoys = Core.decoyOwners(s);
-    h += `<div class="panel" style="display:flex;gap:12px;align-items:center"><div style="width:70px;height:70px">${avBox(s, teller)}</div><div style="font-size:22px;font-weight:900">第 ${p.cur + 1} 位：${esc(Core.nameOf(s, teller))}</div></div>`;
+    h += `<div class="panel" style="display:flex;gap:12px;align-items:center"><div style="width:70px;height:70px">${avBox(s, teller)}</div><div style="font-size:22px;font-weight:900">${plan.demo ? '🎤 主持人示範輪（不計分）：' : `第 ${p.cur + 1 - (p.demos || []).length} 位：`}${esc(Core.nameOf(s, teller))}</div></div>`;
     h += `<div class="panel secret ${SINGLE ? 'hold-reveal' + (local.showAnswer ? ' show' : '') : ''}"><div class="secret-tag">🔒 只有主持人看得到${SINGLE ? '（單螢幕：按住這裡才顯示答案）' : ''}</div><div class="thumbs3 ans">${plan.cards.map((c, i) => { const pl = Core.playerOf(s, c.owner) || {}; const ref = (pl.photos || [])[c.slot]; return `<div class="thumb ${c.real ? 'real' : ''} ${p.flipped[i] ? 'zoomable' : ''}" ${p.flipped[i] ? `data-zoom="photo" data-i="${i}" title="點一下在大螢幕放大"` : ''}><span class="l">${'ABC'[i]}</span>${ref ? `<img data-ref="${esc(ref)}">` : '缺照片'}<span class="who">${c.real ? '✅ 本人' : '陪襯：' + esc(pl.name)}</span></div>`; }).join('')}</div><div class="ans" style="margin-top:4px">正確答案：<b style="color:#5ef38c;font-size:18px">${'ABC'[plan.answer]}</b></div></div>`;
     h += `<h3>逐張翻開（講完一張再翻下一張）</h3><div class="row">${[0, 1, 2].map(i => B(p.flipped[i] ? `✔ ${'ABC'[i]} 已翻開` : `翻開 ${'ABC'[i]}`, { type: 'PHOTO_FLIP', i }, p.flipped[i] ? '' : (p.flipped.indexOf(false) === i ? 'primary big' : 'big'), p.flipped[i] ? 'disabled' : '')).join(' ')}${[0, 1, 2].filter(i => p.flipped[i]).map(i => B((s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? '縮小 ' : '放大 ') + 'ABC'[i], { type: 'UI_ZOOM', kind: 'photo', i }, s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? 'on' : '')).join('')}</div>`;
     const all = p.flipped.every(Boolean);
     h += `<h3>勾選猜對的人 ${all ? '' : '<span class="hint">（三張都講完才開放）</span>'}</h3><div class="grid-pl">${g.roster.filter(id => id !== teller).map(id => { const el = Core.photoEligible(s, id); const isDecoy = decoys.includes(id); return hp(s, id, (p.guesses[id] ? 'sel ' : '') + (!el || !all ? 'disabled' : ''), el && all ? `data-a="PHOTO_GUESS" data-p='${JSON.stringify({ type: 'PHOTO_GUESS', id, val: !p.guesses[id] })}'` : `title="${isDecoy ? '陪襯照片的主人，本輪不計分' : ''}"`) + (isDecoy && !s.settings.decoyCanScore ? '' : ''); }).join('')}</div>
-      <p class="hint">說故事的人不參與猜分；陪襯照片的主人${s.settings.decoyCanScore ? '本輪可以得分（設定已開啟）' : '本輪不計分（灰色）'}。已勾 ${Object.keys(p.guesses).length} 人。</p>
+      ${plan.demo ? '<p class="hint">🎤 這是主持人示範輪：大家可以一起猜，但<b>不計分</b>，所以不用勾選。</p>' : ''}<p class="hint">說故事的人不參與猜分；主持人（示範）也不參與猜分；陪襯照片的主人${s.settings.decoyCanScore ? '本輪可以得分（設定已開啟）' : '本輪不計分（灰色）'}。已勾 ${Object.keys(p.guesses).length} 人。</p>
       <div class="row">${B('🔍 揭曉並結算', { type: 'PHOTO_SETTLE' }, 'primary big', all ? '' : 'disabled')}</div>`;
     return h;
   }
 
   function gachaCtrl(s) {
-    const g = s.game, q = g.gacha, n = g.roster.length, nm = id => esc(Core.nameOf(s, id)); let h = `<h2>扭蛋交換禮物</h2>`;
+    const g = s.game, q = g.gacha, n = (q.roster || g.roster).length, nm = id => esc(Core.nameOf(s, id)); let h = `<h2>扭蛋交換禮物</h2>`;
+    const skipG = g.roster.filter(id => !(q.roster || g.roster).includes(id));
+    if (skipG.length) h += `<p class="hint">不參加交換禮物：${skipG.map(nm).join('、')}（不會被扭到，也不列入評級與特別獎）</p>`;
+    if (n < 2) h += `<div class="panel">參加交換禮物的人不足 2 位，無法交換。</div>`;
     h += `<p class="hint">首抽玩家 A：<b>${nm(q.A)}</b>（A 的禮物保留到最後一輪）。每輪抽中的人把禮物交給抽的人，然後接棒。</p>`;
     if (q.done) h += `<div class="panel">✅ 交換接力完成！最後一輪 ${nm(q.A)} 把禮物交給 ${nm(q.exchanges[q.exchanges.length - 1].receiver)}。</div><div class="row">${go('unbox', '🎁 一起拆禮物 →')}</div>`;
     else if (!q.pending) h += `<div class="panel" style="font-size:20px">第 ${q.round} / ${n} 輪：現在輪到 <b style="color:var(--gold)">${nm(q.cur)}</b> 轉扭蛋${q.round === n ? '（最後一輪，一定會轉到 A）' : ''}</div><div class="row">${B(`🎰 轉動旋鈕（${nm(q.cur)}）`, { type: 'GACHA_SPIN' }, 'primary big')}</div>`;
@@ -195,10 +203,12 @@
 
   function judgeCtrl(s) {
     const g = s.game, j = g.judge, st = s.settings; const sc = Core.computeScores(s);
-    const rated = Object.keys(j.ratings).length;
+    const giftIds = g.roster.filter(id => Core.inGift(s, id));
+    const rated = Object.keys(j.ratings).filter(id => giftIds.includes(id)).length;
     const L = Core.lineup(s);
-    let h = `<h2>裁判評級</h2><p class="hint">選好等級後按「確認評級」才會登記並顯示在大螢幕。確認的先後決定彈珠檯同等級的上場順序；修正到別的等級會排到新等級的最後面，不會重複加分。已評 ${rated} / ${g.roster.length}。</p>`;
-    h += `<table class="t"><tr><th>準備禮物的人</th><th>目前</th><th>選擇等級（只在主持畫面）</th><th></th></tr>${g.roster.map(id => {
+    const skipJ = g.roster.filter(id => !giftIds.includes(id));
+    let h = `<h2>裁判評級</h2><p class="hint">選好等級後按「確認評級」才會登記並顯示在大螢幕。確認的先後決定彈珠檯同等級的上場順序；修正到別的等級會排到新等級的最後面，不會重複加分。已評 ${rated} / ${giftIds.length}。</p>`;
+    h += `<table class="t"><tr><th>準備禮物的人</th><th>目前</th><th>選擇等級（只在主持畫面）</th><th></th></tr>${skipJ.length ? `<tr><td colspan="4" class="hint">不參加交換禮物，不評級：${skipJ.map(id => esc(Core.nameOf(s, id))).join('、')}</td></tr>` : ''}${giftIds.map(id => {
       const cur = j.ratings[id]; const sel = local.judgeSel[id] || (cur && cur.tier) || null;
       const pos = cur ? L.findIndex(x => x.id === id) + 1 : null;
       return `<tr><td><b>${esc(Core.nameOf(s, id))}</b></td><td>${cur ? `${stamp(cur.tier, 'sm')} <span class="hint">第${pos}位上場</span>` : '<span class="hint">未評</span>'}</td>
@@ -211,7 +221,7 @@
   function awardsCtrl(s) {
     const g = s.game, j = g.judge, names = s.settings.awardNames;
     let h = `<h2>五個特別獎</h2><p class="hint">選好得主（可重複）後按「揭曉」，大螢幕才顯示獎名、得主大頭照和迷因圖。有任一獎的人從 <b>銀色彈珠</b> 開始；不另外加總分。</p>`;
-    h += `<table class="t"><tr><th>獎項</th><th>得主（只在主持畫面）</th><th></th></tr>${names.map((n, i) => { const a = j.awards[i] || { winner: null }; return `<tr><td><b>${esc(n)}</b></td><td><select data-cmd="awardSet" data-i="${i}"><option value="">（從缺／未選）</option>${g.roster.map(id => `<option value="${id}" ${a.winner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select></td><td>${B(a.revealed ? (j.focus === i ? '✔ 大螢幕顯示中' : '再顯示一次') : '🎉 揭曉', { type: 'AWARD_REVEAL', i }, a.revealed ? '' : 'primary', a.winner && !(a.revealed && j.focus === i) ? '' : 'disabled')}</td></tr>`; }).join('')}</table>`;
+    h += `<table class="t"><tr><th>獎項</th><th>得主（只在主持畫面）</th><th></th></tr>${names.map((n, i) => { const a = j.awards[i] || { winner: null }; return `<tr><td><b>${esc(n)}</b></td><td><select data-cmd="awardSet" data-i="${i}"><option value="">（從缺／未選）</option>${g.roster.filter(id => Core.inGift(s, id) || a.winner === id).map(id => `<option value="${id}" ${a.winner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select></td><td>${B(a.revealed ? (j.focus === i ? '✔ 大螢幕顯示中' : '再顯示一次') : '🎉 揭曉', { type: 'AWARD_REVEAL', i }, a.revealed ? '' : 'primary', a.winner && !(a.revealed && j.focus === i) ? '' : 'disabled')}</td></tr>`; }).join('')}</table>`;
     h += `<div class="row" style="margin-top:14px">${go('lineup', '🎯 總分與彈珠檯上場名單 →')}</div>`;
     return h;
   }
@@ -230,6 +240,34 @@
     const sc = Object.values(Core.computeScores(s)).sort((a, b) => b.total - a.total);
     return `<h4>計分板（主持人隨時可看）</h4><table class="t"><tr><th>角色</th><th class="num">消牌戰</th><th class="num">照片</th><th class="num">評級</th><th class="num">總分</th></tr>${sc.map(o => `<tr><td>${esc(o.name)}</td><td class="num">${o.rps}</td><td class="num">${o.photo}</td><td class="num">${o.rating}</td><td class="num"><b>${o.total}</b></td></tr>`).join('')}</table>`;
   }
+
+  /* ---------- 跳到階段選單（放在 body，不會因為畫面重繪而消失） ---------- */
+  let jumpMenu = null;
+  function closeJump() { if (jumpMenu) { jumpMenu.remove(); jumpMenu = null; } const b = document.querySelector('[data-cmd="jumpToggle"]'); if (b) b.setAttribute('aria-expanded', 'false'); }
+  function openJump(btn) {
+    closeJump();
+    const m = document.createElement('div'); m.className = 'jump-menu'; m.setAttribute('role', 'menu');
+    const cur = G().phase;
+    m.innerHTML = `<div class="jump-title">跳到階段</div>` + Core.PHASES.map(([k, n]) => `<button type="button" role="menuitem" data-jump="${k}" class="${k === cur ? 'cur' : ''}" ${k === cur ? 'disabled' : ''}>${esc(n)}${k === cur ? '（目前）' : ''}</button>`).join('');
+    document.body.appendChild(m);
+    const r = btn.getBoundingClientRect();
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+    m.style.top = (r.bottom + 4 + h > window.innerHeight ? Math.max(6, r.top - h - 4) : r.bottom + 4) + 'px';
+    jumpMenu = m; btn.setAttribute('aria-expanded', 'true');
+  }
+  document.addEventListener('click', e => {
+    const item = e.target.closest('[data-jump]');
+    if (item) {
+      const ph = item.dataset.jump; closeJump();
+      if (ph !== G().phase && confirm(`緊急跳到「${Core.PHASE_NAME[ph]}」？（可撤銷）`)) act({ type: 'GOTO', phase: ph });
+      return;
+    }
+    const tg = e.target.closest('[data-cmd="jumpToggle"]');
+    if (tg) { if (jumpMenu) closeJump(); else openJump(tg); return; }
+    if (jumpMenu && !e.target.closest('.jump-menu')) closeJump();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && jumpMenu) { e.preventDefault(); e.stopImmediatePropagation(); closeJump(); } }, true);
 
   /* ---------- 繪製 ---------- */
   let scrollKeep = 0;
@@ -260,11 +298,11 @@
       act({ type: 'START_EVENT' });
     }
     else if (c === 'forceEnd') {
-      const r = s.game.rps; const alive = s.game.roster.filter(id => !r.finishOrder.includes(id));
-      if (confirm(`確定要「直接結算」消牌戰嗎？\n\n剩下 ${alive.length} 人：${alive.map(id => Core.nameOf(s, id) + '（' + Core.cardsLeft(r.hands[id]) + ' 張）').join('、')}\n會依剩餘手牌少→多排名，同張數由系統抽籤，最後一名 +${s.settings.lastPlacePts}。\n（之後可以用「撤銷上一筆」還原）`)) act({ type: 'RPS_FORCE_END' });
+      const r = s.game.rps; const alive = Core.rpsRoster(s.game).filter(id => !r.finishOrder.includes(id));
+      if (confirm(`確定要「直接結算」消牌戰嗎？\n\n剩下 ${alive.length} 人：${alive.map(id => Core.nameOf(s, id) + '（' + Core.cardsLeft(r.hands[id]) + ' 張）').join('、')}\n會依剩餘手牌少→多排名，同張數同名次、同分，最後一名 +${s.settings.lastPlacePts}。\n（之後可以用「撤銷上一筆」還原）`)) act({ type: 'RPS_FORCE_END' });
     }
     else if (c === 'jsel') { local.judgeSel[el.dataset.id] = el.dataset.tier; render(); }
-    else if (c === 'toAwards') { const n = Object.keys(s.game.judge.ratings).length; if (n < s.game.roster.length && !confirm(`還有 ${s.game.roster.length - n} 位沒評級，確定進入特別獎？`)) return; act({ type: 'GOTO', phase: 'awards' }); }
+    else if (c === 'toAwards') { const n = Object.keys(s.game.judge.ratings).length; const need = s.game.roster.filter(id => Core.inGift(s, id)).length; if (n < need && !confirm(`還有 ${need - n} 位沒評級，確定進入特別獎？`)) return; act({ type: 'GOTO', phase: 'awards' }); }
     else if (c === 'pinball') { window.open(pinballUrl(), 'xmas1219pinball'); }
     else if (c === 'openPhotoTab') { local.settingsTab = 'photo'; renderSettings(); }
   });
@@ -275,8 +313,7 @@
   });
   document.addEventListener('change', e => {
     const el = e.target;
-    if (el.dataset.cmd === 'jump' && el.value) { const ph = el.value; el.value = ''; if (confirm(`緊急跳到「${Core.PHASE_NAME[ph]}」？（可撤銷）`)) act({ type: 'GOTO', phase: ph }); }
-    if (el.dataset.cmd === 'awardSet') act({ type: 'AWARD_SET', i: +el.dataset.i, id: el.value || null });
+      if (el.dataset.cmd === 'awardSet') act({ type: 'AWARD_SET', i: +el.dataset.i, id: el.value || null });
   });
   document.addEventListener('pointerdown', e => { if (e.target.closest('.hold-reveal')) { local.showAnswer = true; e.target.closest('.hold-reveal').classList.add('show'); } });
   document.addEventListener('pointerup', () => { if (local.showAnswer) { local.showAnswer = false; document.querySelectorAll('.hold-reveal.show').forEach(x => x.classList.remove('show')); } });
@@ -310,9 +347,9 @@
     const s = S(), tab = local.settingsTab; const m = document.getElementById('modal');
     if (!tab) { m.innerHTML = ''; return; }
     const keepScroll = m.querySelector('.mb') ? m.querySelector('.mb').scrollTop : 0;
-    const tabs = [['players', '角色名單與素材'], ['global', '全場素材・獎項・彈珠檯'], ['rules', '計分規則'], ['photo', '照片安排'], ['manage', '活動管理']];
+    const tabs = [['players', '角色名單與素材'], ['part', '🙋 參加設定'], ['global', '全場素材・獎項・彈珠檯'], ['rules', '計分規則'], ['photo', '照片安排'], ['sounds', '🔊 音效與音樂'], ['manage', '活動管理']];
     let body = '';
-    if (tab === 'players') body = playersTab(s); else if (tab === 'global') body = globalTab(s); else if (tab === 'rules') body = rulesTab(s); else if (tab === 'photo') body = photoTab(s); else body = manageTab(s);
+    if (tab === 'players') body = playersTab(s); else if (tab === 'part') body = partTab(s); else if (tab === 'sounds') body = soundsTab(s); else if (tab === 'global') body = globalTab(s); else if (tab === 'rules') body = rulesTab(s); else if (tab === 'photo') body = photoTab(s); else body = manageTab(s);
     m.innerHTML = `<div class="modal-bg"><div class="modal"><div class="mh"><h2>⚙️ 活動設定</h2><div class="tabs row" style="margin:0">${tabs.map(([k, n]) => `<button class="btn ${k === tab ? 'on' : ''}" data-scmd="tab" data-tab="${k}">${n}</button>`).join('')}</div><span style="flex:1"></span><button class="btn primary" data-scmd="close">完成</button></div><div class="mb">${body}</div></div></div>`;
     Store.hydrate(m); m.querySelector('.mb').scrollTop = keepScroll;
   }
@@ -331,6 +368,37 @@
         <td>${miss.length ? `<span class="miss">${miss.join('、')}</span>` : '<span class="okc">✔ 齊全</span>'}</td>
         <td><button class="btn sm" data-scmd="del" data-i="${i}" ${roster.includes(p.id) ? 'disabled title="活動進行中的玩家不能刪除"' : ''}>刪除</button></td></tr>`; }).join('')}
       </table><div class="row"><button class="btn green" data-scmd="add">＋ 新增角色</button><span class="hint">出席 ${s.players.filter(p => p.present).length} / ${s.players.length} 位</span></div>`;
+  }
+  function partTab(s) {
+    const base = Core.baseRoster(s), pt = Core.partOf(s), g = s.game;
+    const started = g.started;
+    const lockRps = !!(g.rps), lockGift = !!(g.gacha);
+    const lockPhoto = !!(g.photo && (g.photo.cur >= 0 || (g.photo.rounds || []).length));
+    const row = (id) => {
+      const rpsOut = pt.rpsOut.includes(id), giftOut = pt.giftOut.includes(id), host = pt.photoHost.includes(id);
+      return `<tr><td><b>${esc(Core.nameOf(s, id))}</b></td>
+        <td style="text-align:center"><label><input type="checkbox" data-scmd="part" data-seg="rpsOut" data-id="${id}" ${rpsOut ? 'checked' : ''} ${lockRps ? 'disabled' : ''}> 不參加</label></td>
+        <td style="text-align:center"><label><input type="checkbox" data-scmd="part" data-seg="giftOut" data-id="${id}" ${giftOut ? 'checked' : ''} ${lockGift ? 'disabled' : ''}> 不參加</label></td>
+        <td style="text-align:center"><label><input type="checkbox" data-scmd="part" data-seg="photoHost" data-id="${id}" ${host ? 'checked' : ''} ${lockPhoto ? 'disabled' : ''}> 主持人</label></td></tr>`;
+    };
+    const nm = ids => ids.map(id => esc(Core.nameOf(s, id))).join('、') || '（無）';
+    const rpsIn = Core.segRoster(s, 'rps'), giftIn = Core.segRoster(s, 'gift'), phIn = Core.segRoster(s, 'photo'), hosts = Core.segRoster(s, 'demo');
+    return `<p class="hint">每個環節可以個別設定誰<b>不參加</b>。沒勾的人照常參加。${started ? '' : '（活動開始前就可以先設定）'}</p>
+      <table class="ptable"><tr><th>角色</th><th>✊✌️✋ 消牌戰</th><th>🎁 交換禮物<br><span class="hint">扭蛋接力・拆禮物・裁判評級・特別獎</span></th><th>📸 照片故事</th></tr>${base.map(row).join('')}</table>
+      <div class="panel" style="margin-top:10px"><b>目前設定</b>
+        <div>消牌戰參加 ${rpsIn.length} 位${pt.rpsOut.length ? `（不參加：${nm(base.filter(id => pt.rpsOut.includes(id)))}）` : ''}</div>
+        <div>交換禮物參加 ${giftIn.length} 位${pt.giftOut.length ? `（不參加：${nm(base.filter(id => pt.giftOut.includes(id)))}，例如只負責評分的裁判）` : ''}</div>
+        <div>照片故事參加 ${phIn.length} 位${hosts.length ? `（主持人示範：${nm(hosts)}）` : ''}</div></div>
+      <div class="panel"><b>說明</b>
+        <ul style="margin:6px 0 0 18px;line-height:1.7">
+          <li><b>消牌戰「不參加」</b>：不會被抽到對戰，也不列入名次和得分（例如主持人自己不下場玩）。</li>
+          <li><b>交換禮物「不參加」</b>：不會被扭蛋抽到、不用拆自己準備的禮物、不會被裁判評級，也不能拿特別獎（例如只負責評分的裁判）。最後的彈珠檯上場名單仍會列出他，只用他有參加的環節（消牌戰、照片故事）的分數換算彈珠，排在最後。</li>
+          <li><b>照片故事「主持人」</b>：主持人在最前面先做一輪<b>示範</b>（用主持人自己的照片）。示範輪不計分；主持人也不參與猜答案得分。主持人的照片不會出現在其他人的正式輪裡。隨機和手動安排都適用；手動安排時可以在「照片安排」指定示範輪的照片。</li>
+          <li>某個環節一旦開始，該環節的參加設定就會鎖定（灰色），避免進行中改變名單。消牌戰／交換禮物在進入該環節時鎖定；照片故事在抽出第一位後鎖定。</li>
+        </ul></div>`;
+  }
+  function soundsTab(s) {
+    return `<p class="hint">音效設定請到獨立的後台頁面：<a class="btn" href="sounds.html" target="_blank">🔊 開啟「音效與音樂」後台</a></p>`;
   }
   function globalTab(s) {
     const st = s.settings;
@@ -377,6 +445,8 @@
     </div>`;
     if (st.photoMode !== 'manual') {
       h += `<p class="hint">目前是隨機分配，進入照片故事時系統會自動安排。若要自己指定，請改選「手動安排」。</p>`;
+      const hostsR = Core.segRoster(s, 'demo');
+      if (hostsR.length) h += `<div class="panel">🎤 主持人示範：${hostsR.map(id => esc(Core.nameOf(s, id))).join('、')} 會在最前面先示範一輪（不計分），照片由系統自動安排。</div>`;
       return h;
     }
     h += `<div class="row">上台順序：
@@ -413,7 +483,24 @@
       h += `<tr>${orderCell}<td><b>${esc(Core.nameOf(s, tid))}</b></td><td><div class="phsel">${ownBtns}</div></td><td>${decoyCell(0)}</td><td>${decoyCell(1)}</td></tr>`;
     });
     h += `</table>`;
+    h += demoRowsHtml(s, roster, status, dis, thumb);
     return h;
+  }
+  function demoRowsHtml(s, roster, status, dis, thumb) {
+    const hosts = status.hosts || []; if (!hosts.length) return '';
+    let h = `<h3>🎤 主持人示範輪（排在最前面，不計分）</h3><p class="hint">主持人用自己的一張照片示範。兩張陪襯從參加照片故事的玩家中選，可以和正式輪用到的照片重複（正式輪已經用完所有參加者的照片）。</p><table class="ptable pharr"><tr><th></th><th>主持人</th><th>本人照片（可留自動）</th><th>陪襯照片 1</th><th>陪襯照片 2</th></tr>`;
+    hosts.forEach(hid => {
+      const r = Core.demoRow(s, hid);
+      const ownBtns = `<button class="btn sm ${r.own == null ? 'on' : ''}" data-scmd="demoOwn" data-id="${hid}" data-slot="auto" ${dis}>自動</button>` + [0, 1, 2].map(slot => thumb(hid, slot, r.own === slot ? 'sel' : '', `data-scmd="demoOwn" data-id="${hid}" data-slot="${slot}" ${dis}`)).join('');
+      const decoyCell = i => {
+        const d = r.decoys[i];
+        const sel = `<select data-scmd="demoDecoyPlayer" data-id="${hid}" data-i="${i}" ${dis}><option value="">（選玩家）</option>${roster.map(id => `<option value="${id}" ${d && d.owner === id ? 'selected' : ''}>${esc(Core.nameOf(s, id))}</option>`).join('')}</select>`;
+        const thumbs = d && d.owner ? [0, 1, 2].map(slot => thumb(d.owner, slot, d.slot === slot ? 'sel' : '', `data-scmd="demoDecoySlot" data-id="${hid}" data-i="${i}" data-slot="${slot}" ${dis}`)).join('') : '<span class="hint">先選玩家</span>';
+        return `<div class="phsel">${sel}${thumbs}</div>`;
+      };
+      h += `<tr><td>示範</td><td><b>${esc(Core.nameOf(s, hid))}</b></td><td><div class="phsel">${ownBtns}</div></td><td>${decoyCell(0)}</td><td>${decoyCell(1)}</td></tr>`;
+    });
+    return h + `</table>`;
   }
   function manageTab(s) {
     const w = Core.setupWarnings(s);
@@ -433,7 +520,7 @@
   document.addEventListener('click', async e => {
     const el = e.target.closest('[data-scmd]'); if (!el || el.disabled || el.hasAttribute('disabled') || el.closest('[disabled]')) return;
     const c = el.dataset.scmd, s = S(), i = +el.dataset.i, p = s.players[i];
-    if (['present', 'name', 'title', 'award', 'pinball', 'rr', 'lastPts', 'photoPts', 'decoy', 'tierPts', 'mt', 'cap', 'photoMode', 'photoOrderMode', 'photoDecoyPlayer'].includes(c)) return;
+    if (['present', 'name', 'title', 'award', 'pinball', 'rr', 'lastPts', 'photoPts', 'decoy', 'tierPts', 'mt', 'cap', 'photoMode', 'photoOrderMode', 'photoDecoyPlayer', 'part', 'demoDecoyPlayer'].includes(c)) return;
     if (c === 'tab') { local.settingsTab = el.dataset.tab; renderSettings(); }
     else if (c === 'close') { local.settingsTab = null; if (audioPrev) audioPrev.pause(); renderSettings(); render(); }
     else if (c === 'up' || c === 'down') { const j = c === 'up' ? i - 1 : i + 1; [s.players[i], s.players[j]] = [s.players[j], s.players[i]]; save(); render(); }
@@ -449,6 +536,18 @@
     else if (c === 'newEvent') { if (!confirm('開始新活動？所有進度（抽選、分數、評級、撤銷紀錄）都會清除，名單與素材保留。')) return; resetGame(); save(); local.settingsTab = null; render(); renderSettings(); toast('已清除進度，可以開始新活動'); }
     else if (c === 'loadDemo') { if (!confirm('載入 12 人示範名單？目前名單會被取代（已匯入的素材檔仍留在瀏覽器），進度也會清除。')) return; s.players = Core.demoPlayers(); s.settings.openingVideo = s.settings.openingVideo || 'demo/video/opening.mp4'; resetGame(); save(); render(); }
     else if (c === 'clearPlayers') { if (!confirm('清空名單？所有角色與進度都會清除，可以重新建立正式名單。')) return; s.players.forEach(pp => [pp.avatar, pp.bgm, pp.meme, ...(pp.photos || [])].forEach(r => Store.removeRef(r))); s.players = []; s.settings.photoAssign = {}; s.settings.photoOrder = []; resetGame(); save(); local.settingsTab = 'players'; render(); }
+    else if (c === 'demoOwn') {
+      const id = el.dataset.id, slot = el.dataset.slot === 'auto' ? null : +el.dataset.slot;
+      s.settings.demoAssign = s.settings.demoAssign || {};
+      const row = Core.demoRow(s, id); row.own = row.own === slot ? null : slot; s.settings.demoAssign[id] = row; save(); render();
+    }
+    else if (c === 'demoDecoySlot') {
+      const id = el.dataset.id, i = +el.dataset.i, slot = +el.dataset.slot;
+      s.settings.demoAssign = s.settings.demoAssign || {};
+      const row = Core.demoRow(s, id); const cur = row.decoys[i];
+      if (cur) row.decoys[i] = cur.slot === slot ? null : { owner: cur.owner, slot };
+      s.settings.demoAssign[id] = row; save(); render();
+    }
     else if (c === 'photoOwn') {
       const id = el.dataset.id, slot = el.dataset.slot === 'auto' ? null : +el.dataset.slot;
       s.settings.photoAssign = s.settings.photoAssign || {};
@@ -480,19 +579,24 @@
     }
     else if (c === 'photoAutoFill') {
       const r = Core.autoFillPhotoAssign(s);
-      s.settings.photoAssign = r.assign;
+      s.settings.photoAssign = r.assign; if (r.demo) s.settings.demoAssign = r.demo;
       if (s.settings.photoOrderMode === 'manual') s.settings.photoOrder = r.order;
       save(); render();
       toast(r.ok ? '已自動補齊其餘位置' : '有些位置補不齊，請看上方警告');
     }
     else if (c === 'photoClear') {
       if (!confirm('清除全部手動安排？')) return;
-      s.settings.photoAssign = {}; save(); render();
+      s.settings.photoAssign = {}; s.settings.demoAssign = {}; save(); render();
     }
   });
   document.addEventListener('change', e => {
     const el = e.target; const c = el.dataset.scmd; if (!c) return; const s = S(), st = s.settings, i = +el.dataset.i; const num = v => { const x = parseInt(v, 10); return isNaN(x) ? 0 : x; };
-    if (c === 'present') s.players[i].present = el.checked;
+    if (c === 'part') {
+      const seg = el.dataset.seg, id = el.dataset.id;
+      st.part = st.part || { rpsOut: [], giftOut: [], photoHost: [] };
+      const arr = (st.part[seg] || []).filter(x => x !== id); if (el.checked) arr.push(id); st.part[seg] = arr;
+    }
+    else if (c === 'present') s.players[i].present = el.checked;
     else if (c === 'name') s.players[i].name = el.value.trim() || s.players[i].name;
     else if (c === 'title') st.title = el.value.trim() || '12/19 迷因交換禮物大會';
     else if (c === 'award') { st.awardNames[i] = el.value.trim() || Core.DEFAULT_AWARDS[i]; }
@@ -505,6 +609,13 @@
     else if (c === 'photoOrderMode') {
       st.photoOrderMode = el.value === 'manual' ? 'manual' : 'random';
       if (st.photoOrderMode === 'manual' && !(st.photoOrder && st.photoOrder.length)) st.photoOrder = Core.presentIds(s);
+    }
+    else if (c === 'demoDecoyPlayer') {
+      const id = el.dataset.id, i = +el.dataset.i, owner = el.value || null;
+      st.demoAssign = st.demoAssign || {};
+      const row = Core.demoRow(s, id);
+      row.decoys[i] = owner ? { owner, slot: 0 } : null;
+      st.demoAssign[id] = row;
     }
     else if (c === 'photoDecoyPlayer') {
       const id = el.dataset.id, i = +el.dataset.i;
@@ -524,5 +635,8 @@
   });
 
   shell(); render();
+  { const hint = document.createElement('div'); hint.className = 'sound-hint hidden'; hint.textContent = '🔇 點一下啟用音效'; document.body.appendChild(hint);
+    const upd = () => { const plays = SINGLE || !Store.screenAlive(); hint.classList.toggle('hidden', !(plays && window.Sounds && !Sounds.ready())); };
+    hint.addEventListener('click', () => { Sounds.unlock(); setTimeout(upd, 200); }); setInterval(upd, 1500); }
   window.__host = { ctx, act, render, local, get locked() { return lock; } };
 })();
