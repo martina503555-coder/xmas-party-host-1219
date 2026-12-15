@@ -49,6 +49,7 @@
       demoAssign: {},
       part: { rpsOut: [], giftOut: [], photoHost: [] },
       sounds: { tier: {}, award: {} },
+      bgm: { volume: 0.7, groups: {} },
       marbleTable: [[0, 5, 1], [6, 8, 2], [9, 11, 3], [12, 14, 4], [15, 17, 5], [18, 20, 6], [21, 23, 7], [24, 26, 8], [27, 28, 9]],
       marbleCap: 28,
     };
@@ -450,7 +451,7 @@
     PHOTO_NEXT: '抽出說故事的人', PHOTO_FLIP: '翻開照片', PHOTO_GUESS: '勾選猜對', PHOTO_SETTLE: '揭曉並結算照片', PHOTO_REPLAN: '重新套用照片安排', GACHA_SPIN: '轉動扭蛋', GACHA_MEME: '揭曉迷因', GACHA_CONFIRM: '確認交接',
     JUDGE_CONFIRM: '確認評級', JUDGE_SPOT: '大螢幕顯示評級', AWARD_SET: '選擇特別獎得主', AWARD_REVEAL: '揭曉特別獎', AWARD_MUSIC: '播放特別獎音樂', AWARD_STOP: '停止特別獎音樂', LINEUP_GO: '上場名單切換',
   };
-  const NOT_UNDOABLE = new Set(['VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
+  const NOT_UNDOABLE = new Set(['BGM_TOGGLE', 'BGM_NEXT', 'BGM_VOL', 'VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
 
   function initPhase(s, phase) {
     const g = s.game, roster = g.roster;
@@ -670,6 +671,9 @@
         if (g.phase !== 'lineup') return null; const n = g.roster.length;
         const i = Math.max(-1, Math.min(n - 1, a.idx)); if (i === g.lineup.idx) return null; g.lineup.idx = i; return s;
       }
+      case 'BGM_TOGGLE': { s.ui.bgmPaused = !s.ui.bgmPaused; return s; }
+      case 'BGM_NEXT': { s.ui.bgmNextSeq = (s.ui.bgmNextSeq || 0) + 1; return s; }
+      case 'BGM_VOL': { const v = Math.max(0, Math.min(1, +a.val)); s.settings.bgm = Object.assign({ volume: 0.7, groups: {} }, s.settings.bgm, { volume: isNaN(v) ? 0.7 : v }); return s; }
       case 'UI_SCOREBOARD': { s.ui.scoreboard = a.val == null ? !s.ui.scoreboard : !!a.val; return s; }
       case 'UI_SKIP': { s.ui.skip = (s.ui.skip || 0) + 1; return s; }
       case 'UI_ZOOM': {

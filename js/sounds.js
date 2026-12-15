@@ -135,13 +135,13 @@
     if (ref) {
       const buf = await customBuffer(ref);
       if (current !== c) { curOut = null; return false; }
-      if (buf) { const src = a.createBufferSource(); src.buffer = buf; src.connect(gain); src.start(); c.nodes.push(src); ok = true; }
+      if (buf) { const src = a.createBufferSource(); src.buffer = buf; src.connect(gain); src.start(); c.nodes.push(src); src.onended = () => { c.ended = true; }; ok = true; }
     }
     if (!ok) { const fn = DEFAULTS[kind + '_' + key]; if (fn) { fn(a.currentTime + 0.02); c.nodes.push(...live); ok = true; } }
     curOut = null;
     return ok;
   }
-  function isPlaying() { return !!current; }
+  function isPlaying() { return !!current && !current.ended; }
 
   const buffers = new Map();
   async function customBuffer(ref) {

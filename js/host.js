@@ -66,6 +66,22 @@
     });
   }
 
+  function updateBgmBar() {
+    const el = document.getElementById('bgmName'); if (!el || !window.BGM) return;
+    const stt = BGM.readStatus(); const s = S();
+    let t;
+    if (s.ui.bgmPaused) t = '⏸ 背景音樂已暫停';
+    else if (!stt || Date.now() - stt.at > 6000) t = '🎵 背景音樂';
+    else if (!stt.name) t = '🎵 （這個環節沒有背景音樂）';
+    else t = '🎵 ' + stt.name + (stt.playing ? '' : '（等待播放）');
+    if (el.textContent !== t) el.textContent = t;
+    el.title = t;
+  }
+  setInterval(updateBgmBar, 1000);
+  document.addEventListener('input', e => {
+    if (e.target && e.target.id === 'bgmVol') { act({ type: 'BGM_VOL', val: (+e.target.value) / 100 }); }
+  });
+
   function topbar() {
     const s = S(), g = s.game; const alive = screenAlive();
     const steps = g.started ? `<div class="phase-steps">${Core.PHASES.map(([k, n], i) => { const ci = Core.PHASES.findIndex(x => x[0] === g.phase); return `<span class="${k === g.phase ? 'cur' : i < ci ? 'past' : ''}">${n}</span>`; }).join('')}</div>` : '';
@@ -76,6 +92,12 @@
       <button class="btn" data-cmd="undo" ${ctx.undo.length ? '' : 'disabled'}>${undoLabel}</button>
       <button class="btn" data-cmd="settings">⚙️ 活動設定</button><a class="btn" href="sounds.html" target="_blank" title="上傳評級音效與頒獎音樂">🔊 音效與音樂</a>
       ${g.started ? `<button type="button" class="btn" data-cmd="jumpToggle" aria-haspopup="menu" aria-expanded="false" title="緊急跳到某個階段">跳到階段… ▾</button>` : ''}
+      <span class="bgm-ctl" id="bgmCtl">
+        <button type="button" class="btn sm" data-a="BGM_TOGGLE" title="背景音樂 播放／暫停">${s.ui.bgmPaused ? '▶' : '⏸'}</button>
+        <button type="button" class="btn sm" data-a="BGM_NEXT" title="背景音樂 下一首">⏭</button>
+        <span class="bgm-name" id="bgmName">🎵 —</span>
+        <label class="bgm-vol" title="背景音樂音量">🔊<input type="range" id="bgmVol" min="0" max="100" step="1" value="${Math.round(BGM.bgmSettings(s.settings).volume * 100)}"></label>
+      </span>
       <div style="flex-basis:100%;height:0"></div>${steps}`;
   }
 
@@ -281,7 +303,7 @@
   function render() {
     const tb = document.getElementById('topbar'), ctrl = document.getElementById('ctrl');
     scrollKeep = ctrl.scrollTop;
-    tb.innerHTML = topbar(); ctrl.innerHTML = ctrlHtml(); ctrl.scrollTop = scrollKeep;
+    tb.innerHTML = topbar(); updateBgmBar(); ctrl.innerHTML = ctrlHtml(); ctrl.scrollTop = scrollKeep;
     Store.hydrate(ctrl);
     const sb = document.getElementById('sbox'); if (sb) sb.innerHTML = sideScore();
     if (SINGLE) { document.getElementById('drawer').classList.toggle('closed', !local.drawerOpen); document.getElementById('stageRoot').style.right = local.drawerOpen ? '430px' : '0'; }

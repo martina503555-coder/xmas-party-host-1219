@@ -9,6 +9,7 @@ table{border-collapse:collapse;width:100%;margin-top:8px} td,th{border-bottom:1p
 button,.btn{background:#2f5d3a;color:#fff;border:1px solid #5d8a66;border-radius:8px;padding:7px 12px;font-size:15px;cursor:pointer;margin:2px}
 button.primary{background:#c8891a;border-color:#ffd166} button.red{background:#7a2a2a}
 .src{font-size:14px;color:#bfe3c4} .src.custom{color:#ffd166}
+.bgm-card{background:#16241a;border:1px solid #2c4430;border-radius:10px;padding:10px 14px;margin:12px 0}.bgm-card h3{margin:0 0 6px;color:#ffe8a3}.bgm-list{margin:4px 0;padding-left:24px}.bgm-list li{margin:3px 0}.bgm-card label{margin-right:14px}
 .msg{position:fixed;right:16px;bottom:16px;background:#000c;padding:10px 14px;border-radius:8px;display:none}
 a{color:#ffd166}
 </style></head>
@@ -25,10 +26,18 @@ a{color:#ffd166}
 <table id="tierTbl"></table>
 <h2>🏆 特別獎揭曉音樂</h2>
 <table id="awardTbl"></table>
+<h2>🎶 背景音樂（各環節）</h2>
+<div class="note">
+・每個環節可以上傳<b>多首</b>音樂組成播放清單，可以調整順序、移除、試聽；也可以勾選「循環播放清單」「隨機播放」。<br>
+・換環節時音樂會自動<b>交叉淡入淡出（約 1.5 秒）</b>切換。沒有上傳音樂的環節會<b>沿用前面最近一個有音樂的環節</b>；都沒有就保持安靜（沒有內建背景音樂）。<br>
+・「聖誕影片」播放時背景音樂暫停，影片結束後恢復；「角色登場」播放個人專屬 BGM、特別獎播放頒獎音樂時，背景音樂會淡出暫停；評級音效出現時背景音樂會暫時變小聲。<br>
+・播放／暫停、下一首、音量在主持畫面上方的「🎵」控制區調整。
+</div>
+<div id="bgmSec"></div>
 <div style="margin-top:20px"><button class="red" id="resetAll">全部恢復內建音效</button></div>
 <div class="msg" id="msg"></div>
 <input type="file" id="pick" accept="audio/*" hidden>
-<script src="js/core.js"></script><script src="js/store.js"></script><script src="js/sounds.js"></script>
+<script src="js/core.js"></script><script src="js/store.js"></script><script src="js/sounds.js"></script><script src="js/bgm.js"></script>
 <script>
 (function () {
   const ctx = { state: Store.loadState() || Core.demoState(), undo: Store.loadUndo() };
@@ -52,7 +61,56 @@ a{color:#ffd166}
         <button data-act="reset" data-kind="${kind}" data-key="${r.key}" ${c ? '' : 'disabled'}>↺ 恢復內建</button></td></tr>`;
     }).join('');
   }
-  function render() { document.getElementById('tierTbl').innerHTML = table('tier'); document.getElementById('awardTbl').innerHTML = table('award'); }
+
+  /* ---------- 背景音樂 ---------- */
+  let previewAudio = null, previewBtn = null;
+  const bgmCfg = () => { const st = S().settings; st.bgm = st.bgm || { volume: 0.7, groups: {} }; st.bgm.groups = st.bgm.groups || {}; return st.bgm; };
+  const grp = k => { const b = bgmCfg(); const g = b.groups[k] = b.groups[k] || { tracks: [], loop: true, shuffle: false }; g.tracks = g.tracks || []; return g; };
+  function stopPreview() { if (previewAudio) { previewAudio.pause(); previewAudio = null; } if (previewBtn) { previewBtn.textContent = '▶ 試聽'; previewBtn = null; } }
+  function renderBgm() {
+    const sec = document.getElementById('bgmSec');
+    sec.innerHTML = BGM.GROUPS.map((G, gi) => {
+      const g = grp(G.key);
+      const prev = !g.tracks.length ? BGM.resolveGroup(BGM.bgmSettings(S().settings), gi) : null;
+      const note = g.tracks.length ? `${g.tracks.length} 首` : (prev ? `（沒有上傳：沿用「${esc(BGM.GROUPS.find(x => x.key === prev).name)}」的音樂）` : '（沒有上傳：安靜）');
+      return `<div class="bgm-card" data-group="${G.key}"><h3>${gi + 1}. ${esc(G.name)} <span class="src ${g.tracks.length ? 'custom' : ''}">${note}</span></h3>
+        <div class="src">包含階段：${G.phases.map(p => esc(Core.PHASE_NAME[p] || p)).join('、')}</div>
+        <ol class="bgm-list">${g.tracks.map((t, i) => `<li>${esc(t.name || '音樂')}
+          <button data-b="prev" data-g="${G.key}" data-i="${i}">▶ 試聽</button>
+          <button data-b="up" data-g="${G.key}" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button data-b="down" data-g="${G.key}" data-i="${i}" ${i === g.tracks.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="red" data-b="del" data-g="${G.key}" data-i="${i}">✕ 移除</button></li>`).join('') || '<li class="src">（尚無音樂）</li>'}</ol>
+        <button class="primary" data-b="add" data-g="${G.key}">⬆ 加入音樂（可一次選多個檔案）</button>
+        <label><input type="checkbox" data-bopt="loop" data-g="${G.key}" ${g.loop !== false ? 'checked' : ''}> 循環播放清單</label>
+        <label><input type="checkbox" data-bopt="shuffle" data-g="${G.key}" ${g.shuffle ? 'checked' : ''}> 隨機播放</label></div>`;
+    }).join('');
+  }
+  function pickMany() { return new Promise(res => { const i = document.getElementById('pick'); i.value = ''; i.multiple = true; i.onchange = () => res(Array.from(i.files || [])); i.click(); }); }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-b]'); if (!b || b.disabled) return;
+    const g = grp(b.dataset.g), i = +b.dataset.i, act = b.dataset.b;
+    if (act === 'add') {
+      const fs = await pickMany(); if (!fs.length) return;
+      for (const f of fs) {
+        if (!/^audio\//.test(f.type) && !/\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)) { alert('不是音訊檔，已略過：' + f.name); continue; }
+        const r = await Store.importFile(f, 'bgm_' + b.dataset.g);
+        g.tracks.push({ ref: r, name: f.name.replace(/\.[^.]+$/, '') });
+      }
+      save(); renderBgm(); msg('已加入背景音樂');
+    } else if (act === 'del') { stopPreview(); const t = g.tracks.splice(i, 1)[0]; if (t && t.ref) Store.removeRef(t.ref); save(); renderBgm(); msg('已移除'); }
+    else if (act === 'up' || act === 'down') { const j = act === 'up' ? i - 1 : i + 1; if (j < 0 || j >= g.tracks.length) return; stopPreview(); [g.tracks[i], g.tracks[j]] = [g.tracks[j], g.tracks[i]]; save(); renderBgm(); }
+    else if (act === 'prev') {
+      const same = previewBtn === b; stopPreview(); if (same) return;
+      const u = await Store.url(g.tracks[i].ref); if (!u) { msg('找不到檔案'); return; }
+      previewAudio = new Audio(u); previewAudio.volume = 0.8; previewAudio.play().catch(() => msg('無法播放，請再點一下頁面'));
+      previewBtn = b; b.textContent = '⏹ 停止'; previewAudio.onended = stopPreview;
+    }
+  });
+  document.addEventListener('change', e => {
+    const c = e.target.closest('[data-bopt]'); if (!c) return;
+    grp(c.dataset.g)[c.dataset.bopt] = c.checked; save(); renderBgm();
+  });
+  function render() { document.getElementById('tierTbl').innerHTML = table('tier'); document.getElementById('awardTbl').innerHTML = table('award'); renderBgm(); }
   function pick() { return new Promise(res => { const i = document.getElementById('pick'); i.value = ''; i.onchange = () => res(i.files[0] || null); i.click(); }); }
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;

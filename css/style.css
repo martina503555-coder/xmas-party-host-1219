@@ -384,3 +384,8 @@ a.btn{text-decoration:none;display:inline-block}
 .award-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5}
 .award-burst i{position:absolute;left:0;top:0;width:1.4vh;height:1.4vh;border-radius:50%;background:var(--c);box-shadow:0 0 1.5vh var(--c);animation:awardBurst 1.6s ease-out both}
 @keyframes awardBurst{0%{transform:rotate(var(--a)) translateX(0) scale(.3);opacity:0}10%{opacity:1}100%{transform:rotate(var(--a)) translateX(48vh) scale(.4);opacity:0}}
+/* 背景音樂控制（主持上方列） */
+.bgm-ctl{display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,.35);border:1px solid rgba(255,209,102,.3);border-radius:10px;padding:3px 8px;margin-left:auto}
+.bgm-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:#ffe8a3}
+.bgm-vol{display:inline-flex;align-items:center;gap:4px}
+.bgm-vol input{width:90px;accent-color:#ffd166}

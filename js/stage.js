@@ -275,8 +275,10 @@
         st.syncMedia();
         // 音效
         const k = sfxKey(s);
+        let tierHit = false;
         if (k !== lastSfx) {
           if (!firstRender && k) {
+            if (k.split(':')[0] === 'stamp') tierHit = true;
             const f = k.split(':')[0], g2 = s.game;
             if (f === 'stamp' && g2.judge && g2.judge.spot && g2.judge.ratings[g2.judge.spot]) { const tier = g2.judge.ratings[g2.judge.spot].tier; tierFx(tier); if (st.isPlayer() && !opts.mute && window.Sounds) Sounds.play('tier', tier, s.settings); }
             else if (f === 'fanfare' && k.startsWith('fanfare:a')) { /* 頒獎音樂改由 syncAwardMusic 控制 */ }
@@ -286,6 +288,13 @@
         }
         firstRender = false;
         syncAwardMusic(s, st.isPlayer(), opts.mute);
+        if (window.BGM) {
+          if (!stageMusic) { stageMusic = BGM.create(); }
+          const en = st.isPlayer() && !opts.mute;
+          if (stageMusic.isEnabled() !== en) stageMusic.setEnabled(en);
+          stageMusic.sync(s);
+          if (tierHit) stageMusic.duck(4200);
+        }
       },
       async syncMedia() {
         const s = state; if (!s) return; const g = s.game; const player = st.isPlayer();
@@ -314,7 +323,8 @@
       video, bgm, root,
     };
   /* ---- 頒獎音樂：依狀態播放／停止，揭曉時若同一首正在播就不重播 ---- */
-    let lastMusicSeq = null, musicInited = false;
+    let lastMusicSeq = null, musicInited = false, stageMusic = null;
+    st.bgmPlayer = () => stageMusic;
     function syncAwardMusic(s, isPlayer, mute) {
       const g = s.game, j = g.judge; const m = j && j.music;
       const seq = m ? m.seq : 0;
