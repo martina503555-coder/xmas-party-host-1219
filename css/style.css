@@ -442,3 +442,10 @@ a.btn{text-decoration:none;display:inline-block}
 .preview .stage .phone-badge .pb-room,.preview .stage .phone-badge .pb-cnt{font-size:9px;letter-spacing:0}
 .preview .stage .phone-badge:not(.big) .pb-qr{width:44px}
 .preview .stage .phone-badge.big{width:18%}
+.phone-applied{border:1px solid #5ef38c;background:rgba(94,243,140,.12);font-size:16px;margin:10px 0 4px}
+.phone-applied.flash{animation:paFlash 1.2s ease 2}
+@keyframes paFlash{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 4px rgba(94,243,140,.6)}}
+.grid-pl .hp.sel{border-color:var(--gold);background:rgba(255,209,102,.38);box-shadow:0 0 0 2px var(--gold)}
+.grid-pl .hp.sel::after{content:'✔';color:var(--gold);font-weight:900;margin-left:auto}
+.grid-pl .hp.flash{animation:hpFlash .6s ease 3}
+@keyframes hpFlash{0%,100%{transform:scale(1)}50%{transform:scale(1.08);background:rgba(255,209,102,.7)}}

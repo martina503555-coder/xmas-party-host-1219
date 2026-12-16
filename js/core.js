@@ -618,6 +618,8 @@
       case 'PHOTO_SETTLE': {
         const p = g.photo; if (g.phase !== 'photo' || p.cur < 0 || p.settled || !p.flipped.every(Boolean)) return null;
         const teller = p.order[p.cur], plan = p.plan[teller];
+        p.phone = p.phone || { answers: {}, locked: false };
+        if (!p.phone.locked && Object.keys(p.phone.answers).length) { applyPhoneAnswers(s); p.phone.locked = true; } // 沒鎖定就結算：先依手機答案勾選
         const correct = Object.keys(p.guesses).filter(id => p.guesses[id]);
         const demo = !!plan.demo;
         const awarded = demo ? [] : correct.filter(id => photoEligible(s, id));

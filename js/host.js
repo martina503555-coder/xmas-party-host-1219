@@ -38,7 +38,7 @@
     }
     if (!FREE.has(a.type)) { if (lock) return false; lock = true; setTimeout(() => { lock = false; }, 500); }
     const ok = Core.dispatch(ctx, a);
-    if (ok) { Store.saveAll(ctx); render(); }
+    if (ok) { Store.saveAll(ctx); render(); if (a.type === 'PHONE_LOCK' && a.val || a.type === 'PHONE_APPLY' || a.type === 'PHOTO_SETTLE' && S().game.photo && S().game.photo.phone && S().game.photo.phone.locked) afterPhoneApply(a); }
     return ok;
   }
   function doUndo() {
@@ -204,7 +204,7 @@
     h += `<h3>逐張翻開（講完一張再翻下一張）</h3><div class="row">${[0, 1, 2].map(i => B(p.flipped[i] ? `✔ ${'ABC'[i]} 已翻開` : `翻開 ${'ABC'[i]}`, { type: 'PHOTO_FLIP', i }, p.flipped[i] ? '' : (p.flipped.indexOf(false) === i ? 'primary big' : 'big'), p.flipped[i] ? 'disabled' : '')).join(' ')}${[0, 1, 2].filter(i => p.flipped[i]).map(i => B((s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? '縮小 ' : '放大 ') + 'ABC'[i], { type: 'UI_ZOOM', kind: 'photo', i }, s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? 'on' : '')).join('')}</div>`;
     const all = p.flipped.every(Boolean);
     h += `<div id="phonePanel">${phonePanel(s)}</div>`;
-    h += `<h3>勾選猜對的人 ${all ? '' : '<span class="hint">（三張都講完才開放）</span>'}</h3><div class="grid-pl">${g.roster.filter(id => id !== teller).map(id => { const el = Core.photoEligible(s, id); const isDecoy = decoys.includes(id); return hp(s, id, (p.guesses[id] ? 'sel ' : '') + (!el || !all ? 'disabled' : ''), el && all ? `data-a="PHOTO_GUESS" data-p='${JSON.stringify({ type: 'PHOTO_GUESS', id, val: !p.guesses[id] })}'` : `title="${isDecoy ? '陪襯照片的主人，本輪不計分' : ''}"`) + (isDecoy && !s.settings.decoyCanScore ? '' : ''); }).join('')}</div>
+    h += `<div id="guessList">${guessSummary(s)}</div><h3>勾選猜對的人 ${all ? '' : '<span class="hint">（三張都講完才開放）</span>'}</h3><div class="grid-pl">${g.roster.filter(id => id !== teller).map(id => { const el = Core.photoEligible(s, id); const isDecoy = decoys.includes(id); return hp(s, id, (p.guesses[id] ? 'sel ' : '') + (!el || !all ? 'disabled' : ''), el && all ? `data-a="PHOTO_GUESS" data-p='${JSON.stringify({ type: 'PHOTO_GUESS', id, val: !p.guesses[id] })}'` : `title="${isDecoy ? '陪襯照片的主人，本輪不計分' : ''}"`) + (isDecoy && !s.settings.decoyCanScore ? '' : ''); }).join('')}</div>
       ${plan.demo ? '<p class="hint">🎤 這是主持人示範輪：大家可以一起猜，但<b>不計分</b>，所以不用勾選。</p>' : ''}<p class="hint">說故事的人不參與猜分；主持人（示範）也不參與猜分；陪襯照片的主人${s.settings.decoyCanScore ? '本輪可以得分（設定已開啟）' : '本輪不計分（灰色）'}。已勾 ${Object.keys(p.guesses).length} 人。</p>
       <div class="row">${B('🔍 揭曉並結算', { type: 'PHOTO_SETTLE' }, 'primary big', all ? '' : 'disabled')}</div>`;
     return h;
@@ -244,6 +244,35 @@
   function refreshPhonePanel() {
     const el = document.getElementById('phonePanel'); const s = S();
     if (el && s.game.phase === 'photo' && s.game.photo && s.game.photo.cur >= 0 && !s.game.photo.settled) el.innerHTML = phonePanel(s);
+  }
+
+  function phoneApplyInfo(s) { // 手機答案套用結果
+    const g = s.game, p = g.photo; if (!p || p.cur < 0) return null;
+    const teller = p.order[p.cur], plan = p.plan[teller], ph = p.phone || { answers: {} };
+    const right = [], wrong = [], skipped = [], noAns = [];
+    g.roster.filter(id => id !== teller).forEach(id => {
+      const a = ph.answers[id]; if (!a) { if (Core.photoEligible(s, id)) noAns.push(id); return; }
+      const ok = a.c === plan.answer;
+      if (!Core.photoEligible(s, id)) skipped.push({ id, ok }); else (ok ? right : wrong).push(id);
+    });
+    return { demo: !!plan.demo, right, wrong, skipped, noAns, locked: !!ph.locked, n: Object.keys(ph.answers).length };
+  }
+  function guessSummary(s) {
+    const g = s.game; if (g.phase !== 'photo' || !g.photo || g.photo.cur < 0 || g.photo.settled || s.settings.phoneAnswer === false) return '';
+    const info = phoneApplyInfo(s); if (!info || !info.locked) return '';
+    const nm = ids => ids.map(id => esc(Core.nameOf(s, id))).join('、') || '（無）';
+    let t;
+    if (info.demo) t = `🎤 示範輪不計分，所以名單不會勾選。手機答對：${nm(info.skipped.filter(x => x.ok).map(x => x.id))}；答錯：${nm(info.skipped.filter(x => !x.ok).map(x => x.id))}`;
+    else t = `✅ 已依手機答案自動勾選 <b>${info.right.length}</b> 人：${nm(info.right)}` + (info.wrong.length ? `<br>❌ 手機答錯（未勾選）：${nm(info.wrong)}` : '') + (info.skipped.length ? `<br><span class="hint">本輪不計分所以不勾：${info.skipped.map(x => esc(Core.nameOf(s, x.id)) + (x.ok ? '（答對）' : '（答錯）')).join('、')}</span>` : '') + (info.noAns.length ? `<br><span class="hint">沒有用手機作答：${nm(info.noAns)}</span>` : '');
+    return `<div class="panel phone-applied ${local.phoneFlash ? 'flash' : ''}" id="phoneApplied">${t}<div class="hint">仍可在下方手動修改，最後按「揭曉並結算」。</div></div>`;
+  }
+  function afterPhoneApply(a) {
+    const s = S(); if (s.game.phase !== 'photo' || !s.game.photo || s.game.photo.cur < 0) return;
+    const info = phoneApplyInfo(s); if (!info) return;
+    local.phoneFlash = true;
+    const el = document.getElementById('guessList'); if (el) { el.innerHTML = guessSummary(s); el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    document.querySelectorAll('#ctrl .grid-pl .hp.sel').forEach(e => e.classList.add('flash'));
+    setTimeout(() => { local.phoneFlash = false; }, 2500);
   }
 
   function gachaCtrl(s) {
