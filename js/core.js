@@ -51,6 +51,7 @@
       sounds: { tier: {}, award: {} },
       bgm: { volume: 0.7, groups: {} },
       introAutoBgm: true,
+      phoneAnswer: true, phoneBase: '',
       marbleTable: [[0, 5, 1], [6, 8, 2], [9, 11, 3], [12, 14, 4], [15, 17, 5], [18, 20, 6], [21, 23, 7], [24, 26, 8], [27, 28, 9]],
       marbleCap: 28,
     };
@@ -438,10 +439,10 @@
   /* ---------- 動作 ---------- */
   const LABELS = {
     PRIZE_ADD: '記錄獎品彈珠', PRIZE_SUB: '減少獎品彈珠', START_EVENT: '開始活動', GOTO: '切換階段', INTRO_GO: '切換登場角色', RPS_MATCH: '抽出對戰', RPS_PICK: '登記出牌', RPS_REVEAL: '公布對戰結果', RPS_CANCEL: '取消這場對戰', RPS_FORCE_END: '直接結算消牌戰',
-    PHOTO_NEXT: '抽出說故事的人', PHOTO_FLIP: '翻開照片', PHOTO_GUESS: '勾選猜對', PHOTO_SETTLE: '揭曉並結算照片', PHOTO_REPLAN: '重新套用照片安排', GACHA_SPIN: '轉動扭蛋', GACHA_MEME: '揭曉迷因', GACHA_CONFIRM: '確認交接',
+    PHOTO_NEXT: '抽出說故事的人', PHOTO_FLIP: '翻開照片', PHOTO_GUESS: '勾選猜對', PHONE_ANS: '手機作答', PHONE_LOCK: '鎖定手機答案', PHONE_APPLY: '套用手機答案', PHOTO_SETTLE: '揭曉並結算照片', PHOTO_REPLAN: '重新套用照片安排', GACHA_SPIN: '轉動扭蛋', GACHA_MEME: '揭曉迷因', GACHA_CONFIRM: '確認交接',
     JUDGE_CONFIRM: '確認評級', JUDGE_SPOT: '大螢幕顯示評級', AWARD_SET: '選擇特別獎得主', AWARD_REVEAL: '揭曉特別獎', AWARD_MUSIC: '播放特別獎音樂', AWARD_STOP: '停止特別獎音樂', LINEUP_GO: '上場名單切換',
   };
-  const NOT_UNDOABLE = new Set(['BGM_TOGGLE', 'BGM_NEXT', 'BGM_VOL', 'VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
+  const NOT_UNDOABLE = new Set(['PHONE_ANS', 'UI_ROOM', 'BGM_TOGGLE', 'BGM_NEXT', 'BGM_VOL', 'VIDEO', 'BGM', 'UI_SCOREBOARD', 'UI_SKIP', 'UI_ZOOM', 'GACHA_SKIP']);
 
   function autoIntroBgm(s) { // 角色登場：自動播放目前角色的出場音樂（沒有音樂就停止）
     const g = s.game; if (!g.intro || g.phase !== 'intro') return;
@@ -460,7 +461,7 @@
     }
     if (phase === 'photo' && !g.photo) {
       const b = buildPhotoPlanFromSettings(s, roster);
-      g.photo = { plan: b ? b.plan : null, order: b ? b.order : [], demos: b && b.demos ? b.demos : [], roster: roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
+      g.photo = { plan: b ? b.plan : null, order: b ? b.order : [], demos: b && b.demos ? b.demos : [], roster: roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [], phone: { answers: {}, locked: false } };
     }
     if (phase === 'gacha' && !g.gacha) {
       const gr = roster.filter(id => !partOf(s).giftOut.includes(id));
@@ -580,13 +581,13 @@
         if (g.photo.cur >= 0 || (g.photo.rounds && g.photo.rounds.length)) return null;
         const b = buildPhotoPlanFromSettings(s, g.roster);
         if (!b) return null;
-        g.photo = { plan: b.plan, order: b.order, demos: b.demos || [], roster: g.roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [] };
+        g.photo = { plan: b.plan, order: b.order, demos: b.demos || [], roster: g.roster.filter(id => !partOf(s).photoHost.includes(id)), cur: -1, flipped: [false, false, false], guesses: {}, settled: false, rounds: [], phone: { answers: {}, locked: false } };
         s.ui.zoom = null; return s;
       }
       case 'PHOTO_NEXT': {
         const p = g.photo; if (g.phase !== 'photo' || !p.plan) return null;
         if (p.cur >= 0 && !p.settled) return null; if (p.cur >= p.order.length - 1) return null;
-        p.cur++; p.flipped = [false, false, false]; p.guesses = {}; p.settled = false; s.ui.zoom = null; return s;
+        p.cur++; p.flipped = [false, false, false]; p.guesses = {}; p.settled = false; p.phone = { answers: {}, locked: false }; s.ui.zoom = null; return s;
       }
       case 'PHOTO_FLIP': {
         const p = g.photo; if (g.phase !== 'photo' || p.cur < 0 || p.settled || p.flipped[a.i] || a.i < 0 || a.i > 2) return null;
@@ -599,6 +600,21 @@
         if (a.val) p.guesses[a.id] = true; else delete p.guesses[a.id];
         return s;
       }
+      case 'PHONE_ANS': { // 手機作答（可在鎖定前更改）
+        const p = g.photo; if (g.phase !== 'photo' || !p || p.cur < 0 || p.settled) return null;
+        p.phone = p.phone || { answers: {}, locked: false };
+        if (p.phone.locked) return null;
+        const teller = p.order[p.cur]; if (a.id === teller || !g.roster.includes(a.id)) return null;
+        const c = a.c; if (!(c === 0 || c === 1 || c === 2) || !p.flipped[c]) return null;
+        const cur = p.phone.answers[a.id]; if (cur && cur.c === c) return null;
+        p.phone.answers[a.id] = { c, at: a.at || Date.now() }; return s;
+      }
+      case 'PHONE_LOCK': case 'PHONE_APPLY': { // 鎖定手機答案／依手機答案勾選猜對的人（可撤銷）
+        const p = g.photo; if (g.phase !== 'photo' || !p || p.cur < 0 || p.settled) return null;
+        p.phone = p.phone || { answers: {}, locked: false };
+        if (a.type === 'PHONE_LOCK') { if (!!p.phone.locked === !!a.val) return null; p.phone.locked = !!a.val; if (!a.val) return s; }
+        applyPhoneAnswers(s); return s;
+      }
       case 'PHOTO_SETTLE': {
         const p = g.photo; if (g.phase !== 'photo' || p.cur < 0 || p.settled || !p.flipped.every(Boolean)) return null;
         const teller = p.order[p.cur], plan = p.plan[teller];
@@ -606,7 +622,7 @@
         const demo = !!plan.demo;
         const awarded = demo ? [] : correct.filter(id => photoEligible(s, id));
         p.settled = true;
-        p.rounds.push({ teller, answer: plan.answer, cards: plan.cards, correct, awarded, pts: st.photoPts, demo });
+        p.rounds.push({ teller, answer: plan.answer, cards: plan.cards, correct, awarded, pts: st.photoPts, demo, phone: p.phone ? clone(p.phone.answers) : {} });
         return s;
       }
       case 'GACHA_SPIN': {
@@ -677,6 +693,7 @@
         if (g.phase !== 'lineup') return null; const n = g.roster.length;
         const i = Math.max(-1, Math.min(n - 1, a.idx)); if (i === g.lineup.idx) return null; g.lineup.idx = i; return s;
       }
+      case 'UI_ROOM': { if (!a.room || s.ui.room === a.room) return null; s.ui.room = a.room; return s; }
       case 'BGM_TOGGLE': { s.ui.bgmPaused = !s.ui.bgmPaused; return s; }
       case 'BGM_NEXT': { s.ui.bgmNextSeq = (s.ui.bgmNextSeq || 0) + 1; return s; }
       case 'BGM_VOL': { const v = Math.max(0, Math.min(1, +a.val)); s.settings.bgm = Object.assign({ volume: 0.7, groups: {} }, s.settings.bgm, { volume: isNaN(v) ? 0.7 : v }); return s; }
@@ -702,6 +719,10 @@
       }
     }
     return null;
+  }
+  function applyPhoneAnswers(s) { // 手機答案 → 猜對名單（只對可計分的人；示範輪不計分所以不會勾）
+    const p = s.game.photo; const teller = p.order[p.cur], plan = p.plan[teller]; const ans = (p.phone && p.phone.answers) || {};
+    s.game.roster.forEach(id => { if (!photoEligible(s, id) || !ans[id]) return; if (ans[id].c === plan.answer) p.guesses[id] = true; else delete p.guesses[id]; });
   }
   function photoEligible(s, id) {
     const p = s.game.photo; if (!p || p.cur < 0) return false;
@@ -731,6 +752,6 @@
   }
 
   const api = { TIERS, TIER_INDEX, DEFAULT_AWARDS, CARDS, PHASES, PHASE_NAME, START_COLORS, setRandom, setNow, mulberry32, shuffle, clone, defaultSettings, demoPlayers, demoState, emptyGame,
-    PRIZE_COLORS, prizeOf, prizeTotal, prizeSummary, nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, partOf, baseRoster, segRoster, inGift, rpsRoster, rpsStandings, demoRow, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
+    PRIZE_COLORS, prizeOf, prizeTotal, prizeSummary, applyPhoneAnswers, nameOf, playerOf, cardsLeft, rpsPointsFor, marblesFor, computeScores, lineup, setupWarnings, missingOf, partOf, baseRoster, segRoster, inGift, rpsRoster, rpsStandings, demoRow, buildPhotoPlan, buildPhotoPlanFromSettings, planFromAssignment, photoAssignStatus, autoFillPhotoAssign, assignRow, presentIds, pk, reduce, dispatch, undo, photoEligible, decoyOwners, LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

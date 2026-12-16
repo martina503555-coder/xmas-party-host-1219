@@ -239,10 +239,36 @@
   }
 
   /* ---- Stage 物件 ---- */
+  const LIVE_PLAY = 'https://martina503555-coder.github.io/xmas-party-host-1219/play.html';
+  function phoneUrl(s) {
+    let base = s.settings.phoneBase;
+    if (!base) base = /^https?:$/.test(location.protocol) ? new URL('play.html', location.href).href.split('?')[0] : LIVE_PLAY;
+    return base + '?r=' + encodeURIComponent(s.ui.room);
+  }
+  const qrCache = {};
+  function qrImg(url) {
+    if (qrCache[url]) return qrCache[url];
+    if (typeof qrcode !== 'function') return '';
+    try { const q = qrcode(0, 'M'); q.addData(url); q.make(); return (qrCache[url] = q.createDataURL(8, 2)); } catch (e) { return ''; }
+  }
+  function phoneBadge(s) {
+    const g = s.game; if (!g || !g.started || g.phase !== 'photo' || !g.photo || !g.photo.plan || !s.ui || !s.ui.room || s.settings.phoneAnswer === false) return '';
+    if (s.ui.zoom) return '';
+    const p = g.photo, url = phoneUrl(s), img = qrImg(url);
+    let cnt = '';
+    if (p.cur >= 0 && !p.settled) {
+      const teller = p.order[p.cur], ids = g.roster.filter(id => id !== teller), ans = (p.phone && p.phone.answers) || {};
+      cnt = `<div class="pb-cnt">已作答 <b>${ids.filter(id => ans[id]).length}</b> / ${ids.length}${p.phone && p.phone.locked ? ' 🔒' : ''}</div>`;
+    }
+    const short = url.replace(/^https?:\/\//, '').replace(/\?.*$/, '');
+    return `${img ? `<img class="pb-qr" src="${img}" alt="QR">` : ''}<div class="pb-t">📱 掃描用手機作答</div><div class="pb-room">房號 <b>${esc(s.ui.room)}</b></div><div class="pb-url">${esc(short)}</div>${cnt}`;
+  }
   function create(root, opts) {
     opts = opts || {};
     root.classList.add('stage');
     root.innerHTML = `<canvas class="snow"></canvas><div class="lights">${'<i></i>'.repeat(22)}</div><div class="scene"></div><video class="stage-video hidden" playsinline preload="auto"></video><div class="overlay hidden"></div><div class="fx-layer"></div><div class="zoom-ov hidden" data-click="zoom-close"><button type="button" class="zoom-x" data-click="zoom-close" aria-label="關閉放大">×</button><div class="zoom-letter"></div><img alt=""><div class="zoom-hint">再點一下或按 Esc 關閉</div></div><audio class="bgm" preload="auto"></audio>`;
+    root.insertAdjacentHTML('beforeend', '<div class="phone-badge hidden"></div>');
+    const phoneEl = root.querySelector('.phone-badge');
     snow(root.querySelector('.snow'));
     const sceneEl = root.querySelector('.scene'), video = root.querySelector('video'), overlay = root.querySelector('.overlay'), bgm = root.querySelector('audio'), zoomEl = root.querySelector('.zoom-ov');
     let lastKey = null, lastHtml = null, timer = null, state = null, lastSfx = null, firstRender = true;
@@ -264,6 +290,8 @@
         const sbOn = s.ui && s.ui.scoreboard && s.game.started;
         overlay.classList.toggle('hidden', !sbOn);
         if (sbOn) { const h = scoreboard(s); if (overlay._h !== h) { overlay.innerHTML = h; overlay._h = h; Store.hydrate(overlay); } }
+        // 手機作答 QR（獨立於場景，答案進來不會重播動畫；只顯示作答人數）
+        { const h = phoneBadge(s); if (phoneEl._h !== h) { phoneEl._h = h; phoneEl.innerHTML = h || ''; phoneEl.classList.toggle('hidden', !h); phoneEl.classList.toggle('big', !!h && s.game.photo.cur < 0); } }
         // 放大照片／迷因（不顯示拍攝者或答案）
         const g = s.game, z = s.ui && s.ui.zoom; let zref = null, zletter = '';
         if (z && z.kind === 'photo' && g.photo && g.photo.cur >= 0 && g.photo.flipped[z.i]) {

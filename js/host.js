@@ -12,7 +12,7 @@
   const screenAlive = () => !SINGLE && Store.screenAlive();
 
   /* ---------- 動作 ---------- */
-  const FREE = new Set(['PRIZE_ADD', 'PRIZE_SUB', 'RPS_PICK', 'PHOTO_GUESS', 'BGM', 'UI_SCOREBOARD', 'UI_ZOOM', 'JUDGE_SPOT', 'AWARD_SET', 'VIDEO']);
+  const FREE = new Set(['PHONE_ANS', 'UI_ROOM', 'PRIZE_ADD', 'PRIZE_SUB', 'RPS_PICK', 'PHOTO_GUESS', 'BGM', 'UI_SCOREBOARD', 'UI_ZOOM', 'JUDGE_SPOT', 'AWARD_SET', 'VIDEO']);
   function preparePhotoPlan() {
     const s = S(), st = s.settings;
     if (st.photoMode !== 'manual') return true;
@@ -50,6 +50,9 @@
   function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
   function openScreen() { const w = window.open('screen.html', 'xmas1219screen', 'popup=yes,width=1280,height=720'); if (!w) alert('瀏覽器擋住了彈出視窗，請允許此頁開啟新視窗，或直接用瀏覽器開啟 screen.html。'); }
   function save() { Store.saveAll(ctx); }
+  const phone = window.PhoneHost ? PhoneHost.create({ getState: () => ctx && ctx.state, act }) : { sync() { }, status: () => ({ room: null, brokers: {}, seen: {}, ok: false }), onChange() { } };
+  let phoneT = 0; phone.onChange(() => { if (phoneT) return; phoneT = setTimeout(() => { phoneT = 0; refreshPhonePanel(); }, 300); });
+  setInterval(() => refreshPhonePanel(), 5000);
 
   /* ---------- 版面 ---------- */
   function shell() {
@@ -191,6 +194,7 @@
     if (p.cur < 0) h += `<div class="row"><button class="btn" data-cmd="openPhotoTab">📋 查看／修改照片安排</button>${s.settings.photoMode === 'manual' ? B('重新套用安排', { type: 'PHOTO_REPLAN' }, 'sm') : ''}</div>`;
     if (p.cur < 0 || p.settled) {
       if (p.cur >= 0) { const r = p.rounds[p.rounds.length - 1]; h += `<div class="panel">上一輪：${esc(Core.nameOf(s, r.teller))}，答案 ${'ABC'[r.answer]}。${r.demo ? '🎤 示範輪，不計分。' : `猜對 +${r.pts}：${r.awarded.map(id => esc(Core.nameOf(s, id))).join('、') || '（無）'}`}</div>`; }
+      h += phoneMini(s);
       h += `<div class="row">${doneN < N ? B('🎲 抽一位說故事', { type: 'PHOTO_NEXT' }, 'primary big') : go('gacha', '🎰 全員輪完：進入扭蛋交換禮物 →')}<button class="btn" data-a="UI_SCOREBOARD">📊 ${s.ui.scoreboard ? '關閉' : '開啟'}計分板</button></div>`;
       return h;
     }
@@ -199,10 +203,47 @@
     h += `<div class="panel secret ${SINGLE ? 'hold-reveal' + (local.showAnswer ? ' show' : '') : ''}"><div class="secret-tag">🔒 只有主持人看得到${SINGLE ? '（單螢幕：按住這裡才顯示答案）' : ''}</div><div class="thumbs3 ans">${plan.cards.map((c, i) => { const pl = Core.playerOf(s, c.owner) || {}; const ref = (pl.photos || [])[c.slot]; return `<div class="thumb ${c.real ? 'real' : ''} ${p.flipped[i] ? 'zoomable' : ''}" ${p.flipped[i] ? `data-zoom="photo" data-i="${i}" title="點一下在大螢幕放大"` : ''}><span class="l">${'ABC'[i]}</span>${ref ? `<img data-ref="${esc(ref)}">` : '缺照片'}<span class="who">${c.real ? '✅ 本人' : '陪襯：' + esc(pl.name)}</span></div>`; }).join('')}</div><div class="ans" style="margin-top:4px">正確答案：<b style="color:#5ef38c;font-size:18px">${'ABC'[plan.answer]}</b></div></div>`;
     h += `<h3>逐張翻開（講完一張再翻下一張）</h3><div class="row">${[0, 1, 2].map(i => B(p.flipped[i] ? `✔ ${'ABC'[i]} 已翻開` : `翻開 ${'ABC'[i]}`, { type: 'PHOTO_FLIP', i }, p.flipped[i] ? '' : (p.flipped.indexOf(false) === i ? 'primary big' : 'big'), p.flipped[i] ? 'disabled' : '')).join(' ')}${[0, 1, 2].filter(i => p.flipped[i]).map(i => B((s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? '縮小 ' : '放大 ') + 'ABC'[i], { type: 'UI_ZOOM', kind: 'photo', i }, s.ui.zoom && s.ui.zoom.kind === 'photo' && s.ui.zoom.i === i ? 'on' : '')).join('')}</div>`;
     const all = p.flipped.every(Boolean);
+    h += `<div id="phonePanel">${phonePanel(s)}</div>`;
     h += `<h3>勾選猜對的人 ${all ? '' : '<span class="hint">（三張都講完才開放）</span>'}</h3><div class="grid-pl">${g.roster.filter(id => id !== teller).map(id => { const el = Core.photoEligible(s, id); const isDecoy = decoys.includes(id); return hp(s, id, (p.guesses[id] ? 'sel ' : '') + (!el || !all ? 'disabled' : ''), el && all ? `data-a="PHOTO_GUESS" data-p='${JSON.stringify({ type: 'PHOTO_GUESS', id, val: !p.guesses[id] })}'` : `title="${isDecoy ? '陪襯照片的主人，本輪不計分' : ''}"`) + (isDecoy && !s.settings.decoyCanScore ? '' : ''); }).join('')}</div>
       ${plan.demo ? '<p class="hint">🎤 這是主持人示範輪：大家可以一起猜，但<b>不計分</b>，所以不用勾選。</p>' : ''}<p class="hint">說故事的人不參與猜分；主持人（示範）也不參與猜分；陪襯照片的主人${s.settings.decoyCanScore ? '本輪可以得分（設定已開啟）' : '本輪不計分（灰色）'}。已勾 ${Object.keys(p.guesses).length} 人。</p>
       <div class="row">${B('🔍 揭曉並結算', { type: 'PHOTO_SETTLE' }, 'primary big', all ? '' : 'disabled')}</div>`;
     return h;
+  }
+
+  /* ---------- 照片故事：手機作答 ---------- */
+  const BROKER_NAME = u => /shiftr/.test(u) ? 'shiftr' : /emqx/.test(u) ? 'EMQX' : /hivemq/.test(u) ? 'HiveMQ' : u;
+  function phoneNetLine() {
+    const ps = phone.status();
+    const b = Object.entries(ps.brokers).map(([u, v]) => `<span class="pz-net ${v}">${v === 'ok' ? '🟢' : v === 'connecting' ? '🟡' : '🔴'} ${BROKER_NAME(u)}</span>`).join(' ');
+    return `<span class="hint">房號 <b class="room-code">${esc(S().ui.room || '—')}</b>　中繼：${b || '未連線'}${ps.ok ? '' : '　⚠️ 手機作答需要網路'}</span>`;
+  }
+  function phoneMini(s) {
+    if (s.settings.phoneAnswer === false || !window.PhoneHost) return '';
+    return `<div class="panel phone-panel"><b>📱 手機作答</b>：大螢幕會顯示 QR code，大家掃描後選自己的名字即可。<div class="row" style="margin-top:6px">${phoneNetLine()} <button class="btn sm" data-cmd="phoneRoom">換新房號</button></div></div>`;
+  }
+  function phonePanel(s) {
+    if (s.settings.phoneAnswer === false || !window.PhoneHost) return '';
+    const g = s.game, p = g.photo, ph = p.phone || { answers: {}, locked: false };
+    const teller = p.order[p.cur], plan = p.plan[teller], ps = phone.status(), now = Date.now();
+    const ids = g.roster.filter(id => id !== teller), ans = ph.answers;
+    const n = ids.filter(id => ans[id]).length;
+    const chips = ids.map(id => {
+      const a = ans[id], el = Core.photoEligible(s, id), on = ps.seen[id] && now - ps.seen[id] < 40000;
+      const val = a ? (local.revealPhone ? `<b class="${a.c === plan.answer ? 'ok' : 'ng'}">${'ABC'[a.c]}${a.c === plan.answer ? ' ✅' : ' ❌'}</b>` : '✔ 已答') : '未答';
+      return `<span class="ph-chip ${a ? 'done' : ''} ${el ? '' : 'nos'}" data-phone-id="${esc(id)}" title="${el ? '' : '本輪不計分'}"><i class="dot ${on ? 'on' : ''}"></i>${esc(Core.nameOf(s, id))}：${val}</span>`;
+    }).join('');
+    const right = ids.filter(id => ans[id] && ans[id].c === plan.answer).length;
+    return `<div class="panel phone-panel"><div class="row" style="justify-content:space-between"><b style="font-size:18px">📱 手機答案：已作答 ${n} / ${ids.length}${ph.locked ? '　🔒 已鎖定' : ''}</b>${phoneNetLine()}</div>
+      <div class="ph-chips">${chips}</div>
+      ${local.revealPhone ? `<p class="hint">答對 ${right} 人（綠點＝手機在線）。${plan.demo ? '示範輪不計分。' : ''}</p>` : '<p class="hint">答案先藏起來，按「顯示答案」才看得到每個人選哪張（大螢幕只顯示作答人數）。綠點＝手機在線。</p>'}
+      <div class="row"><button class="btn ${local.revealPhone ? 'on' : ''}" data-cmd="phoneReveal">👁 ${local.revealPhone ? '隱藏' : '顯示'}每個人的答案</button>
+      ${ph.locked ? B('🔓 解鎖（讓大家再改）', { type: 'PHONE_LOCK', val: false }) : B('🔒 鎖定答案並自動勾選', { type: 'PHONE_LOCK', val: true }, 'primary')}
+      ${B('↻ 依手機答案重新勾選', { type: 'PHONE_APPLY' }, 'sm')}</div>
+      <p class="hint">鎖定後手機不能再改，並自動把「選對的人」勾進下方名單（不計分的人不會勾）；下方名單仍可手動修改，最後按「揭曉並結算」。</p></div>`;
+  }
+  function refreshPhonePanel() {
+    const el = document.getElementById('phonePanel'); const s = S();
+    if (el && s.game.phase === 'photo' && s.game.photo && s.game.photo.cur >= 0 && !s.game.photo.settled) el.innerHTML = phonePanel(s);
   }
 
   function gachaCtrl(s) {
@@ -318,6 +359,7 @@
     if (SINGLE) { document.getElementById('drawer').classList.toggle('closed', !local.drawerOpen); document.getElementById('stageRoot').style.right = local.drawerOpen ? '430px' : '0'; }
     stage.render(S());
     if (local.settingsTab) renderSettings();
+    phone.sync(S());
   }
 
   /* ---------- 事件 ---------- */
@@ -342,6 +384,8 @@
     else if (c === 'jsel') { local.judgeSel[el.dataset.id] = el.dataset.tier; render(); }
     else if (c === 'toAwards') { const n = Object.keys(s.game.judge.ratings).length; const need = s.game.roster.filter(id => Core.inGift(s, id)).length; if (n < need && !confirm(`還有 ${need - n} 位沒評級，確定進入特別獎？`)) return; act({ type: 'GOTO', phase: 'awards' }); }
     else if (c === 'pinball') { window.open(pinballUrl(), 'xmas1219pinball'); }
+    else if (c === 'phoneReveal') { local.revealPhone = !local.revealPhone; render(); }
+    else if (c === 'phoneRoom') { if (confirm('換新房號後，大家要重新掃描 QR code，確定嗎？')) act({ type: 'UI_ROOM', room: PhoneNet.newRoom() }); }
     else if (c === 'openPhotoTab') { local.settingsTab = 'photo'; renderSettings(); }
   });
   document.addEventListener('click', e => {
@@ -443,6 +487,8 @@
     return `<div class="panel"><h3 style="margin-top:0">活動名稱</h3><input type="text" data-scmd="title" value="${esc(st.title)}" style="width:360px"></div>
       <div class="panel"><h3 style="margin-top:0">聖誕開場影片（MP4）</h3><div class="row">${st.openingVideo ? `<video data-ref="${esc(st.openingVideo)}" controls style="width:320px;border-radius:8px;background:#000"></video>` : '<span class="miss">還沒匯入</span>'}<button class="btn" data-scmd="video">${st.openingVideo ? '替換影片' : '匯入影片'}</button></div></div>
       <div class="panel"><h3 style="margin-top:0">角色登場</h3><label><input type="checkbox" data-scmd="introAuto" ${st.introAutoBgm !== false ? 'checked' : ''}> 按下一位自動播放出場音樂</label></div>
+      <div class="panel"><h3 style="margin-top:0">照片故事・手機作答</h3><label><input type="checkbox" data-scmd="phoneAnswer" ${st.phoneAnswer !== false ? 'checked' : ''}> 開放手機掃 QR code 作答（需要網路）</label>
+      <div class="row" style="margin-top:6px"><span class="hint">手機網址（留空＝自動）：</span><input data-scmd="phoneBase" value="${esc(st.phoneBase || '')}" placeholder="https://martina503555-coder.github.io/xmas-party-host-1219/play.html" style="flex:1;min-width:260px"></div></div>
       <div class="panel"><h3 style="margin-top:0">五個特別獎名稱</h3>${st.awardNames.map((n, i) => `<div class="row">第 ${i + 1} 獎 <input type="text" data-scmd="award" data-i="${i}" value="${esc(n)}" style="width:260px"></div>`).join('')}<button class="btn sm" data-scmd="awardReset">恢復預設（第五獎＝最佳？？獎）</button></div>
       <div class="panel"><h3 style="margin-top:0">彈珠檯網址（選填）</h3><input type="url" data-scmd="pinball" value="${esc(st.pinballUrl || '')}" style="width:460px" placeholder="https://..."><p class="hint">上場名單會出現「開啟彈珠檯」按鈕。目前的彈珠檯不接受網址參數，玩家名稱、起始等級和抽數請在彈珠檯的設定視窗輸入（上場名單會顯示要填的值）。</p></div>`;
   }
@@ -627,6 +673,8 @@
   document.addEventListener('change', e => {
     const el = e.target; const c = el.dataset.scmd; if (!c) return; const s = S(), st = s.settings, i = +el.dataset.i; const num = v => { const x = parseInt(v, 10); return isNaN(x) ? 0 : x; };
     if (c === 'introAuto') { st.introAutoBgm = el.checked; save(); render(); return; }
+    if (c === 'phoneAnswer') { st.phoneAnswer = el.checked; save(); render(); return; }
+    if (c === 'phoneBase') { st.phoneBase = el.value.trim(); save(); render(); return; }
     if (c === 'part') {
       const seg = el.dataset.seg, id = el.dataset.id;
       st.part = st.part || { rpsOut: [], giftOut: [], photoHost: [] };
@@ -674,5 +722,5 @@
   { const hint = document.createElement('div'); hint.className = 'sound-hint hidden'; hint.textContent = '🔇 點一下啟用音效'; document.body.appendChild(hint);
     const upd = () => { const plays = SINGLE || !Store.screenAlive(); hint.classList.toggle('hidden', !(plays && window.Sounds && !Sounds.ready())); };
     hint.addEventListener('click', () => { Sounds.unlock(); setTimeout(upd, 200); }); setInterval(upd, 1500); }
-  window.__host = { ctx, act, render, local, get locked() { return lock; } };
+  window.__host = { phone, ctx, act, render, local, get locked() { return lock; } };
 })();
